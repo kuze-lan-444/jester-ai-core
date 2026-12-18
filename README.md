@@ -47,3 +47,25 @@ The model may interpret a request, but it never decides whether the requester is
 - `npm test`
 
 Do not put bot tokens, database credentials, private member data, or `.env` files into the knowledge base.
+
+## Runtime example
+
+```js
+const { createJesterAI } = require("jester-ai-core");
+
+const jester = createJesterAI({
+  limits: { maxDelegations: 4, maxDepth: 2 }
+});
+
+console.log(jester.getStatus());
+
+const answer = await jester.manager.run({
+  input: "Review the JESTER Activity bot's bump workflow",
+  context: { bot: "activity", guildId: "..." },
+  kind: "reasoning"
+});
+
+console.log(answer.response);
+```
+
+The runtime factory wires the model router, specialist registry, model-backed specialist handlers, bounded orchestrator, and executive manager. The host application must still supply trusted knowledge retrieval and any external tools. This core currently performs analysis only; it does not connect to Discord events, read GitHub repositories, persist memory, or execute tools/actions.
