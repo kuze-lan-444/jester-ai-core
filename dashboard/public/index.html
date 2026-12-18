@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#09090d">
+  <title>JESTER AI · Control Center</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark">J</span><div><b>JESTER</b><small>CONTROL CENTER</small></div></div>
+      <nav><a class="active" href="#overview">Genel Bakış</a><a href="#models">Modeller</a><a href="#agents">Agent Sistemi</a><a href="#bots">Bot Ekosistemi</a><a href="#knowledge">Bilgi Merkezi</a><a href="#security">Güvenlik</a></nav>
+      <div class="sidebar-foot"><span class="pulse"></span> Merkezi sistem</div>
+    </aside>
+    <section class="main">
+      <header><div><p class="eyebrow">OWNER CONSOLE / ECOSYSTEM</p><h1>Kontrol Merkezi</h1><p class="muted">JESTER AI altyapısının genel durumu.</p></div><div id="account" class="account"></div></header>
+      <section id="login" class="login hidden"><div class="login-mark">J</div><h2>Yönetici erişimi</h2><p>Bu alan yalnızca yetkili JESTER sahibine açıktır.</p><a class="primary" href="/auth/discord">Discord ile giriş yap</a></section>
+      <section id="dashboard" class="hidden">
+        <div class="section-head"><div><h2>Sistem özeti</h2><p class="muted">AI veritabanından alınan canlı özet.</p></div><button id="refresh" class="secondary">Yenile</button></div>
+        <div class="grid stats">
+          <article class="panel"><span class="label">Bu ay istek</span><strong id="requests">—</strong><small>AI kullanım kayıtları</small></article>
+          <article class="panel"><span class="label">Giriş / çıkış token</span><strong id="tokens">—</strong><small>Bu ay toplam</small></article>
+          <article class="panel"><span class="label">AI sunucuları</span><strong id="guilds">—</strong><small id="guilds-sub">Etkin / toplam</small></article>
+          <article class="panel"><span class="label">Onaylı bilgi</span><strong id="knowledge">—</strong><small id="knowledge-sub">Bilgi belgeleri</small></article>
+        </div>
+        <div class="section-head"><div><h2>Model sağlayıcıları</h2><p class="muted">Anahtar değerleri hiçbir zaman panele gönderilmez.</p></div></div>
+        <div id="providers" class="grid providers"></div>
+        <div class="grid lower">
+          <article class="panel"><div class="panel-head"><h3>Agent altyapısı</h3><span class="tag">CORE</span></div><p class="muted">Yönetici, uzman agent ve görev orkestrasyonu JESTER AI Core içinde çalışır. Bu ilk sürümde panel salt okunur durum ekranıdır.</p><div class="progress"><span style="width:38%"></span></div><small class="muted">Panel entegrasyonu aşamalı olarak genişletilecek.</small></article>
+          <article class="panel"><div class="panel-head"><h3>Güvenlik özeti</h3><span class="tag">OWNER ONLY</span></div><p class="muted">Discord OAuth2 · Tek sahip kimliği · Sunucu tarafı oturum · AI veritabanı erişimi</p><div class="security-line"><span class="pulse"></span> Oturum doğrulandı</div><small id="audit" class="muted"></small></article>
+        </div>
+      </section>
+      <footer>JESTER AI · Private Control Plane <span>v0.1 · Owner access</span></footer>
+    </section>
+  </main>
+  <script src="/app.js" defer></script>
+</body></html>
