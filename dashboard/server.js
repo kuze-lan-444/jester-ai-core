@@ -297,7 +297,7 @@ app.patch("/api/agents/:id", requireOwner, async (req,res) => {
   res.json({agent:result.rows[0]});
 });
 app.get("/api/bots", requireOwner, async (_req,res) => {
-  const result=await pool.query("SELECT bot_id,display_name,repository,enabled,ai_enabled,last_seen_at,last_status,updated_at FROM dashboard_bots ORDER BY bot_id");
+  const result=await pool.query("SELECT bot_id,display_name,repository,enabled,ai_enabled,last_seen_at,CASE WHEN last_seen_at IS NULL OR last_seen_at < NOW() - INTERVAL '90 seconds' THEN 'offline' ELSE last_status END AS last_status,updated_at FROM dashboard_bots ORDER BY bot_id");
   res.json({bots:result.rows});
 });
 app.patch("/api/bots/:id", requireOwner, async (req,res) => {
