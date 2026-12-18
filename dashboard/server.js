@@ -239,7 +239,8 @@ app.put("/api/models",requireOwner,async(req,res)=>{
   await pool.query("INSERT INTO ai_action_audit(guild_id,actor_id,action,authorized,reason) VALUES('global',$1,'model.routing.update',TRUE,$2)",[process.env.DASHBOARD_OWNER_DISCORD_ID,JSON.stringify(safe)]);
   res.json({routes:safe});
 });
-\napp.get("/api/overview", requireOwner, async (_req, res) => {
+
+app.get("/api/overview", requireOwner, async (_req, res) => {
   try {
     const [usage, guilds, knowledge, audit] = await Promise.all([
       pool.query(`SELECT COUNT(*)::int AS requests,
