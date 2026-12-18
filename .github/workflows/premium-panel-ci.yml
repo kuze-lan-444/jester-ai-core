@@ -1,0 +1,28 @@
+name: JESTER AI Premium Panel CI
+
+on:
+  push:
+    branches: [feature/moderation-premium-ai-panel]
+  pull_request:
+    branches: [main]
+
+jobs:
+  dashboard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dashboard dependencies
+        working-directory: dashboard
+        run: npm install --no-audit --no-fund
+      - name: Test guild access rules
+        working-directory: dashboard
+        run: npm test
+      - name: Check dashboard JavaScript
+        run: |
+          node --check dashboard/server.js
+          node --check dashboard/guild-access.js
+          node --check dashboard/public/app.js
+          node --check dashboard/public/premium.js
