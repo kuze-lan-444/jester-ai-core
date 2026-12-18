@@ -11,15 +11,21 @@ const rateLimit = require("express-rate-limit");
 const { listConfiguredProviders, getProviderConfig } = require("../src/providers/registry");
 const { completeWithProvider } = require("../src/providers/model-gateway");
 const { BUILT_IN_AGENTS } = require("../src/agents/registry");
-const { isAuthorizedBot } = require("./bot-auth");
+const { isAuthorizedBot, readBotTokens } = require("./bot-auth");
 
 const app = express();
 const isProduction = process.env.NODE_ENV === "production";
-const required = ["DASHBOARD_SESSION_SECRET", "DASHBOARD_OWNER_DISCORD_ID", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "DISCORD_REDIRECT_URI", "AI_DATABASE_URL"];
+const required = ["DASHBOARD_SESSION_SECRET", "DASHBOARD_OWNER_DISCORD_ID", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "DISCORD_REDIRECT_URI", "AI_DATABASE_URL", "DASHBOARD_BOT_TOKENS"];
 const missing = required.filter((key) => !String(process.env[key] || "").trim());
 
 if (missing.length) {
   console.error("[JESTER CONTROL] Missing required environment:", missing.join(", "));
+  process.exit(1);
+}
+const botTokens = readBotTokens(process.env);
+const missingBotTokens = ["moderation", "game", "playtime"].filter(id => typeof botTokens[id] !== "string" || botTokens[id].length < 32);
+if (process.env.DASHBOARD_SESSION_SECRET.length < 32 || !/^\\d{17,20}$/.test(process.env.DASHBOARD_OWNER_DISCORD_ID) || missingBotTokens.length) {
+  console.error("[JESTER CONTROL] Invalid security configuration. Use a 32+ character session secret, numeric Discord owner ID, and 32+ character tokens for each registered bot.");
   process.exit(1);
 }
 
