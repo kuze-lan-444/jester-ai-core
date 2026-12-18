@@ -1,40 +1,9 @@
 "use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { parsePlan, createExecutiveManager } = require("../src/orchestration/executive-manager");
-
-test("manager plan accepts only allowlisted agent-capability pairs", () => {
-  const plan = parsePlan(JSON.stringify({ response: "I will research.", tasks: [
-    { capability: "research", agentId: "research", input: "Find facts", kind: "fast" }
-  ] }));
-  assert.equal(plan.tasks.length, 1);
-});
-
-test("manager plan rejects unknown or mismatched agents", () => {
-  assert.throws(() => parsePlan(JSON.stringify({ tasks: [
-    { capability: "ban", agentId: "discord", input: "ban member", kind: "reasoning" }
-  ] })));
-});
-
-test("manager enforces specialist task cap", () => {
-  const tasks = Array.from({length:4},()=>({capability:"research",agentId:"research",input:"x",kind:"fast"}));
-  assert.throws(() => parsePlan(JSON.stringify({tasks})));
-});
-
-test("executive manager plans and runs validated specialist tasks", async () => {
-  const calls = [];
-  const manager = createExecutiveManager({
-    router: { complete: async (_task, options) => {
-      calls.push(options.messages[0].role);
-      return { provider:"gemini", model:"test", message:{content:JSON.stringify({
-        response:"I checked this with a specialist.",
-        tasks:[{capability:"research",agentId:"research",input:"Check details",kind:"fast"}]
-      })}};
-    }},
-    orchestrator: { runTask: async task => ({agentId:task.agentId,result:"verified"}) }
-  });
-  const result = await manager.run({input:"Please research this"});
-  assert.equal(result.tasks[0].result, "verified");
-  assert.deepEqual(calls, ["system", "system"]);
-});
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const {parsePlan,createExecutiveManager}=require("../src/orchestration/executive-manager");
+test("manager plan accepts only allowlisted agent-capability pairs",()=>{const p=parsePlan(JSON.stringify({response:"I will research.",tasks:[{capability:"research",agentId:"research",input:"Find facts",kind:"fast"}]}));assert.equal(p.tasks.length,1);});
+test("manager plan rejects unknown or mismatched agents",()=>{assert.throws(()=>parsePlan(JSON.stringify({tasks:[{capability:"ban",agentId:"discord",input:"ban member",kind:"reasoning"}]})));});
+test("manager enforces specialist task cap",()=>{const tasks=Array.from({length:4},()=>({capability:"research",agentId:"research",input:"x",kind:"fast"}));assert.throws(()=>parsePlan(JSON.stringify({tasks})));});
+test("executive manager delegates and synthesizes specialist results",async()=>{let call=0;const manager=createExecutiveManager({router:{complete:async()=>{call++;if(call===1)return {provider:"gemini",model:"plan",message:{content:JSON.stringify({response:"Draft",tasks:[{capability:"research",agentId:"research",input:"Check details",kind:"fast"}]})}};return {provider:"groq",model:"synthesis",message:{content:"Final verified answer."}};}},orchestrator:{runTask:async task=>({agentId:task.agentId,result:"verified"})}});const result=await manager.run({input:"Please research this"});assert.equal(result.tasks[0].result,"verified");assert.equal(result.response,"Final verified answer.");assert.equal(result.synthesis.provider,"groq");assert.equal(call,2);});
+test("executive manager skips specialist call for a simple request",async()=>{let calls=0;const manager=createExecutiveManager({router:{complete:async()=>{calls++;return {provider:"gemini",model:"test",message:{content:JSON.stringify({response:"Hello!",tasks:[]})}};}},orchestrator:{runTask:async()=>{throw Error("must not run");}}});const result=await manager.run({input:"hello"});assert.equal(result.response,"Hello!");assert.equal(calls,1);});
