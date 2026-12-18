@@ -260,6 +260,17 @@ app.patch("/api/guilds/:id", requireOwner, async (req,res) => {
   const allowed=["enabled","ticket_enabled","staff_assistant_enabled","language","monthly_message_limit","monthly_action_limit","retention_days"];
   const fields=Object.keys(req.body||{});
   if(!fields.length||fields.some(k=>!allowed.includes(k)))return res.status(400).json({error:"invalid_fields"});
+  const booleanFields=["enabled","ticket_enabled","staff_assistant_enabled"];
+  for(const key of fields){
+    const value=req.body[key];
+    if(booleanFields.includes(key)&&typeof value!=="boolean")return res.status(400).json({error:"invalid_boolean"});
+    if(["monthly_message_limit","monthly_action_limit","retention_days"].includes(key)){
+      const max=key==="retention_days"?365:1000000;
+      const min=key==="retention_days"?1:0;
+      if(!Number.isInteger(value)||value<min||value>max)return res.status(400).json({error:"invalid_limit"});
+    }
+    if(key==="language"&&!["auto","tr","en"].includes(value))return res.status(400).json({error:"invalid_language"});
+  }
   const values=[String(req.params.id)];
   const assignments=fields.map((key,i)=>{values.push(req.body[key]);return `${key}=${i+2}`});
   const result=await pool.query(`UPDATE ai_guild_settings SET ${assignments.join(",")},updated_at=NOW() WHERE guild_id=$1 RETURNING *`,values);
@@ -284,7 +295,7 @@ app.get("/api/audit", requireOwner, async (_req,res) => {
   const result=await pool.query("SELECT id,guild_id,channel_id,actor_id,action,target_id,authorized,denial_code,reason,created_at FROM ai_action_audit ORDER BY created_at DESC LIMIT 100");
   res.json({events:result.rows});
 });
-app.post("/api/providers/:name/test", requireOwner, async (req,res) => {
+app.post("/api/providers/:name/test", requireOwner, rateLimit({windowMs:60_000,limit:5,standardHeaders:"draft-8",legacyHeaders:false}), async (req,res) => {
   const name=String(req.params.name);
   if(!["gemini","groq","ollama"].includes(name))return res.status(404).json({error:"provider_not_found"});
   const config=getProviderConfig(name,process.env);
