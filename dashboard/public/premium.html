@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#09090d">
+  <title>JESTER AI · Premium Panel</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/premium.css">
+</head>
+<body>
+  <main class="premium-shell">
+    <header class="premium-header">
+      <div class="brand"><span class="brand-mark">J</span><div><b>JESTER</b><small>MODERATION · PREMIUM AI</small></div></div>
+      <div class="account"><span id="account"></span><button id="logout" class="secondary hidden">Çıkış</button></div>
+    </header>
+    <section id="login" class="login hidden">
+      <div class="login-mark">J</div><h2>JESTER Premium AI</h2>
+      <p>Discord hesabınla giriş yap ve yönetme yetkin olan sunucuları görüntüle.</p>
+      <a class="primary" href="/auth/discord">Discord ile giriş yap</a>
+    </section>
+    <section id="premium-app" class="hidden">
+      <div class="premium-intro"><p class="eyebrow">SERVER CONTROL / PREMIUM</p><h1>AI Yönetim Paneli</h1><p class="muted">Yalnızca Discord'da yönetme yetkin olan ve Premium erişimi bulunan sunucuların ayarlarını değiştirebilirsin.</p></div>
+      <section class="panel guild-picker">
+        <label for="guild-select">Sunucu seç</label>
+        <select id="guild-select"><option value="">Sunucular yükleniyor…</option></select>
+        <span id="guild-badge" class="tag">Sunucu seçilmedi</span>
+      </section>
+      <section id="locked" class="panel hidden">
+        <h2>Premium erişimi gerekli</h2>
+        <p class="muted">Bu sunucuda aktif JESTER Moderation Premium AI yetkisi bulunmuyor. Premium etkinleştirildiğinde bu panel açılacak.</p>
+      </section>
+      <section id="guild-dashboard" class="hidden">
+        <div class="grid stats premium-stats">
+          <article class="panel"><span class="label">Bu ay AI mesajı</span><strong id="usage-messages">—</strong><small>Bu sunucunun kullanımı</small></article>
+          <article class="panel"><span class="label">Bu ay token</span><strong id="usage-tokens">—</strong><small>Giriş + çıkış</small></article>
+          <article class="panel"><span class="label">Onaylı bilgi</span><strong id="knowledge-approved">—</strong><small>AI yanıtlarında kullanılabilir</small></article>
+          <article class="panel"><span class="label">Bekleyen bilgi</span><strong id="knowledge-pending">—</strong><small>İnceleme kuyruğunda</small></article>
+        </div>
+        <div class="section-head"><div><h2>AI özellikleri</h2><p class="muted">Bu ayarlar yalnızca seçili sunucuya uygulanır.</p></div></div>
+        <section class="panel settings-panel">
+          <label class="setting"><span><b>JESTER AI</b><small>Sunucu genelinde AI özelliklerine izin ver.</small></span><input id="setting-enabled" type="checkbox"></label>
+          <label class="setting"><span><b>Ticket AI</b><small>Destek ticket'larında AI asistanı.</small></span><input id="setting-ticket" type="checkbox"></label>
+          <label class="setting"><span><b>Yetkili asistanı</b><small>Yetkili ekibinin AI yardımcısı.</small></span><input id="setting-staff" type="checkbox"></label>
+          <label class="setting"><span><b>Yanıt dili</b><small>AI yanıtlarının dili.</small></span><select id="setting-language"><option value="auto">Otomatik</option><option value="tr">Türkçe</option><option value="en">English</option></select></label>
+          <button id="save-settings" class="primary">Ayarları kaydet</button><small id="settings-message" class="muted"></small>
+        </section>
+        <div class="section-head"><div><h2>AI bilgi merkezi</h2><p class="muted">Sunucuna özel kuralları ve bilgileri ekle. Eklenen belgeler onaylanana kadar AI tarafından kullanılmaz.</p></div></div>
+        <section class="panel">
+          <form id="knowledge-form" class="knowledge-form">
+            <label>Belge başlığı<input id="knowledge-title" maxlength="120" required placeholder="Örn. Sunucu kuralları"></label>
+            <label>Bilgi içeriği<textarea id="knowledge-content" rows="5" maxlength="12000" required placeholder="JESTER AI'nin bilmesini istediğin bilgileri yaz…"></textarea></label>
+            <button class="secondary" type="submit">İncelemeye gönder</button>
+            <small id="knowledge-message" class="muted"></small>
+          </form>
+          <div id="knowledge-list" class="knowledge-list"></div>
+        </section>
+      </section>
+    </section>
+    <footer>JESTER AI · Moderation Premium <span>Server-scoped access</span></footer>
+  </main>
+  <script src="/premium.js" defer></script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 # JESTER AI Control Center
 
-Owner-only central control plane for the JESTER ecosystem.
+Two access layers share one AI control plane: an owner-only ecosystem console and a server-scoped JESTER Moderation Premium panel. The Premium web experience is opened from the Moderation bot with `/ai-panel`.
 
 For the exact step-by-step setup, use [DEPLOYMENT.md](./DEPLOYMENT.md).
 
@@ -37,7 +37,9 @@ In Discord Developer Portal, open the application used for JESTER and add the ex
 
 ## 4. Current capabilities
 
-- Single-owner Discord OAuth login and PostgreSQL-backed sessions
+- Owner-only Discord OAuth login and PostgreSQL-backed sessions
+- Premium guild dashboard with per-request Discord permission checks and active entitlement gating
+- Guild-specific AI settings, usage, and pending knowledge submission
 - Usage, guild, approved knowledge, and audit overview
 - Built-in agent registry enable/disable metadata
 - JESTER bot inventory metadata
@@ -63,3 +65,12 @@ The code has been merged after the Core and Dashboard CI jobs passed. A live dep
 Each bot sends an authenticated heartbeat every 30 seconds and polls central AI configuration. Set `DASHBOARD_BOT_TOKENS` on the dashboard service to a JSON object mapping `moderation`, `game`, and `playtime` to independent random tokens. On each Render bot service set `JESTER_CONTROL_URL=https://YOUR-DASHBOARD-DOMAIN` and its matching `JESTER_CONTROL_TOKEN`. Never reuse Discord bot tokens as control-plane tokens. To generate each secret locally in PowerShell, run `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` three times; use one value per bot and a separate value for `DASHBOARD_SESSION_SECRET`.
 
 The dashboard also requires a session secret of at least 32 characters and a numeric Discord owner ID. The bot inventory switch controls AI access only; it does not stop or restart the Discord bot. Agent enable/disable and provider routes are delivered to connected processes on their next config poll (up to 30 seconds). Moderation applies these controls; Game and Activity currently provide heartbeat/metadata only.
+
+
+## Premium access lifecycle
+
+The Owner Control Center contains a Premium access section. Until payment-provider synchronization is implemented, the owner manually grants/revokes a guild entitlement there. Entitlements are stored in `dashboard_guild_entitlements` with `premium` or `premium_plus` tier and optional expiry. A guild's AI settings and knowledge are not exposed unless the user is authenticated, has current Manage Server/Administrator permission for that guild, and the entitlement is active.
+
+The Premium panel is a separate Render web service for process isolation, but it is part of the JESTER Moderation Premium product. The bot's `/ai-panel` command opens it. Set `JESTER_AI_PANEL_URL` on the Moderation service to the dashboard's public HTTPS URL. Use the existing Moderation Discord application's OAuth Client ID/Secret; do not create another Discord application.
+
+Billing/PayTR synchronization is not included yet. The manual entitlement editor is the current controlled activation path.

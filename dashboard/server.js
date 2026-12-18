@@ -12,6 +12,7 @@ const { listConfiguredProviders, getProviderConfig } = require("../src/providers
 const { completeWithProvider } = require("../src/providers/model-gateway");
 const { BUILT_IN_AGENTS } = require("../src/agents/registry");
 const { isAuthorizedBot, readBotTokens } = require("./bot-auth");
+const { canManageGuild, isEntitlementActive } = require("./guild-access");
 
 const app = express();
 const isProduction = process.env.NODE_ENV === "production";
@@ -82,6 +83,15 @@ async function ensureDashboardSchema() {
       setting_value JSONB NOT NULL,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    CREATE TABLE IF NOT EXISTS dashboard_guild_entitlements (
+      guild_id TEXT PRIMARY KEY,
+      tier TEXT NOT NULL CHECK (tier IN ('premium', 'premium_plus')),
+      active BOOLEAN NOT NULL DEFAULT TRUE,
+      source TEXT NOT NULL DEFAULT 'manual',
+      valid_until TIMESTAMPTZ,
+      updated_by TEXT NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
   `);
   await pool.query("ALTER TABLE dashboard_bots ADD COLUMN IF NOT EXISTS ai_enabled BOOLEAN NOT NULL DEFAULT TRUE");
   for (const agent of BUILT_IN_AGENTS) {
@@ -105,13 +115,51 @@ async function ensureDashboardSchema() {
   }
 }
 
-function requireOwner(req, res, next) {
-  if (!req.session?.owner?.id) return res.status(401).json({ error: "unauthorized" });
-  if (req.session.owner.id !== process.env.DASHBOARD_OWNER_DISCORD_ID) {
-    req.session.destroy(() => {});
-    return res.status(403).json({ error: "forbidden" });
-  }
+function requireAuthenticated(req, res, next) {
+  if (!req.session?.user?.id || !req.session?.discordAccessToken) return res.status(401).json({ error: "unauthorized" });
   next();
+}
+
+function requireOwner(req, res, next) {
+  if (!req.session?.user?.id) return res.status(401).json({ error: "unauthorized" });
+  if (req.session.user.id !== process.env.DASHBOARD_OWNER_DISCORD_ID) return res.status(403).json({ error: "forbidden" });
+  next();
+}
+
+async function fetchDiscordGuilds(req) {
+  const response = await fetch("https://discord.com/api/users/@me/guilds", {
+    headers: { Authorization: `Bearer ${req.session.discordAccessToken}` }
+  });
+  if (!response.ok) {
+    const error = new Error("discord_guilds_unavailable");
+    error.status = response.status === 401 ? 401 : 502;
+    throw error;
+  }
+  return response.json();
+}
+
+async function requirePremiumGuild(req, res, next) {
+  try {
+    const guildId = String(req.params.guildId || "");
+    if (!/^[0-9]{17,20}$/.test(guildId)) return res.status(400).json({ error: "invalid_guild_id" });
+    const guilds = await fetchDiscordGuilds(req);
+    const guild = guilds.find(item => item.id === guildId);
+    if (!guild) return res.status(403).json({ error: "guild_access_denied" });
+    if (!canManageGuild(guild)) return res.status(403).json({ error: "guild_manage_permission_required" });
+    const entitlement = await pool.query(
+      "SELECT guild_id,tier,valid_until FROM dashboard_guild_entitlements WHERE guild_id=$1 AND active=TRUE AND (valid_until IS NULL OR valid_until>NOW())",
+      [guildId]
+    );
+    if (!entitlement.rowCount) return res.status(403).json({ error: "premium_required" });
+    req.guildId = guildId;
+    req.guildName = String(guild.name || "Discord server").slice(0, 100);
+    req.guildEntitlement = entitlement.rows[0];
+    next();
+  } catch (error) {
+    if (error.status === 401) return res.status(401).json({ error: "discord_session_expired" });
+    console.error("[JESTER CONTROL] Guild authorization failed:", error.message);
+    res.status(502).json({ error: "guild_authorization_unavailable" });
+  }
 }
 
 app.get("/health", async (_req, res) => {
@@ -122,7 +170,8 @@ app.get("/health", async (_req, res) => {
       to_regclass('public.ai_knowledge_documents') AS ai_knowledge_documents,
       to_regclass('public.ai_action_audit') AS ai_action_audit,
       to_regclass('public.dashboard_bots') AS dashboard_bots,
-      to_regclass('public.dashboard_agent_settings') AS dashboard_agent_settings`);
+      to_regclass('public.dashboard_agent_settings') AS dashboard_agent_settings,
+      to_regclass('public.dashboard_guild_entitlements') AS dashboard_guild_entitlements`);
     const missingTables = Object.entries(check.rows[0] || {}).filter(([, value]) => !value).map(([name]) => name);
     if (missingTables.length) return res.status(503).json({ ok: false, service: "jester-ai-control-center", database: "connected", missingTables });
     res.json({ ok: true, service: "jester-ai-control-center", database: "connected", schema: "ready" });
@@ -138,7 +187,7 @@ app.get("/auth/discord", (req, res) => {
   url.searchParams.set("client_id", process.env.DISCORD_CLIENT_ID);
   url.searchParams.set("redirect_uri", process.env.DISCORD_REDIRECT_URI);
   url.searchParams.set("response_type", "code");
-  url.searchParams.set("scope", "identify");
+  url.searchParams.set("scope", "identify guilds");
   url.searchParams.set("state", state);
   res.redirect(url.toString());
 });
@@ -171,15 +220,17 @@ app.get("/auth/discord/callback", async (req, res) => {
     if (!userResponse.ok) throw new Error("oauth_identity_failed");
     const user = await userResponse.json();
 
-    if (user.id !== process.env.DASHBOARD_OWNER_DISCORD_ID) {
-      req.session.destroy(() => {});
-      return res.status(403).send("Bu yönetim paneline erişim izniniz yok.");
-    }
+    const guildsResponse = await fetch("https://discord.com/api/users/@me/guilds", {
+      headers: { Authorization: `Bearer ${token.access_token}` }
+    });
+    if (!guildsResponse.ok) throw new Error("oauth_guilds_failed");
 
     req.session.regenerate((err) => {
       if (err) return res.status(500).send("Session could not be created.");
-      req.session.owner = { id: user.id, username: user.username, avatar: user.avatar || null };
-      req.session.save(() => res.redirect("/"));
+      req.session.user = { id: user.id, username: user.username, avatar: user.avatar || null };
+      req.session.discordAccessToken = token.access_token;
+      req.session.isOwner = user.id === process.env.DASHBOARD_OWNER_DISCORD_ID;
+      req.session.save(() => res.redirect(req.session.isOwner ? "/" : "/premium"));
     });
   } catch (err) {
     console.error("[JESTER CONTROL] Discord OAuth failed:", err.message);
@@ -187,7 +238,7 @@ app.get("/auth/discord/callback", async (req, res) => {
   }
 });
 
-app.post("/auth/logout", requireOwner, requireCsrf, (req, res) => {
+app.post("/auth/logout", requireAuthenticated, requireCsrf, (req, res) => {
   req.session.destroy(() => {
     res.clearCookie("jester.control.sid", { httpOnly: true, secure: isProduction, sameSite: "lax" });
     res.status(204).end();
@@ -195,11 +246,9 @@ app.post("/auth/logout", requireOwner, requireCsrf, (req, res) => {
 });
 
 app.get("/api/me", (req, res) => {
-  if (!req.session?.owner?.id || req.session.owner.id !== process.env.DASHBOARD_OWNER_DISCORD_ID) {
-    return res.json({ authenticated: false });
-  }
+  if (!req.session?.user?.id || !req.session?.discordAccessToken) return res.json({ authenticated: false });
   if (!req.session.csrfToken) req.session.csrfToken = crypto.randomBytes(32).toString("hex");
-  res.json({ authenticated: true, owner: req.session.owner, csrfToken: req.session.csrfToken });
+  res.json({ authenticated: true, isOwner: req.session.user.id === process.env.DASHBOARD_OWNER_DISCORD_ID, user: req.session.user, csrfToken: req.session.csrfToken });
 });
 
 
@@ -238,6 +287,91 @@ app.get("/internal/:botId/config", requireBotAuth, async (req,res) => {
     providerRoutes:routing,guildSettings,issuedAt:new Date().toISOString()
   });
 });
+
+app.get("/api/premium/guilds", requireAuthenticated, async (req, res) => {
+  try {
+    const guilds = await fetchDiscordGuilds(req);
+    const manageable = guilds.filter(canManageGuild);
+    const ids = manageable.map(guild => guild.id);
+    const entitlements = ids.length
+      ? await pool.query("SELECT guild_id,tier,active,valid_until FROM dashboard_guild_entitlements WHERE guild_id=ANY($1::text[])", [ids])
+      : { rows: [] };
+    const byGuild = new Map(entitlements.rows.map(row => [row.guild_id, row]));
+    res.json({ guilds: manageable.map(guild => {
+      const entitlement = byGuild.get(guild.id);
+      const active = isEntitlementActive(entitlement);
+      return { id: guild.id, name: String(guild.name || "Discord server").slice(0, 100), icon: guild.icon || null, premium: active, tier: active ? entitlement.tier : null };
+    }) });
+  } catch (error) {
+    if (error.status === 401) return res.status(401).json({ error: "discord_session_expired" });
+    console.error("[JESTER CONTROL] Premium guild list failed:", error.message);
+    res.status(502).json({ error: "guild_list_unavailable" });
+  }
+});
+
+app.get("/api/premium/guilds/:guildId", requireAuthenticated, requirePremiumGuild, async (req, res) => {
+  await pool.query("INSERT INTO ai_guild_settings (guild_id) VALUES ($1) ON CONFLICT (guild_id) DO NOTHING", [req.guildId]);
+  const [settings, usage, knowledge] = await Promise.all([
+    pool.query("SELECT guild_id,enabled,ticket_enabled,staff_assistant_enabled,language,monthly_message_limit,monthly_action_limit,retention_days,updated_at FROM ai_guild_settings WHERE guild_id=$1", [req.guildId]),
+    pool.query("SELECT COUNT(*) FILTER (WHERE usage_type='message')::int AS messages, COALESCE(SUM(input_tokens+output_tokens),0)::bigint AS tokens FROM ai_usage WHERE guild_id=$1 AND created_at>=date_trunc('month',NOW())", [req.guildId]),
+    pool.query("SELECT COUNT(*) FILTER (WHERE status='approved')::int AS approved, COUNT(*) FILTER (WHERE status='pending')::int AS pending FROM ai_knowledge_documents WHERE scope_type='guild' AND scope_id=$1", [req.guildId])
+  ]);
+  res.json({ guild: { id: req.guildId, name: req.guildName, tier: req.guildEntitlement.tier }, settings: settings.rows[0], usage: usage.rows[0], knowledge: knowledge.rows[0] });
+});
+
+app.patch("/api/premium/guilds/:guildId/settings", requireAuthenticated, requirePremiumGuild, async (req, res) => {
+  const allowed = ["enabled", "ticket_enabled", "staff_assistant_enabled", "language"];
+  const fields = Object.keys(req.body || {});
+  if (!fields.length || fields.some(key => !allowed.includes(key))) return res.status(400).json({ error: "invalid_fields" });
+  for (const key of fields) {
+    const value = req.body[key];
+    if (["enabled", "ticket_enabled", "staff_assistant_enabled"].includes(key) && typeof value !== "boolean") return res.status(400).json({ error: "invalid_boolean" });
+    if (key === "language" && !["auto", "tr", "en"].includes(value)) return res.status(400).json({ error: "invalid_language" });
+  }
+  const values = [req.guildId];
+  const assignments = fields.map((key, index) => { values.push(req.body[key]); return key + "=$" + (index + 2); });
+  const result = await pool.query("UPDATE ai_guild_settings SET " + assignments.join(",") + ",updated_at=NOW() WHERE guild_id=$1 RETURNING guild_id,enabled,ticket_enabled,staff_assistant_enabled,language,updated_at", values);
+  await pool.query("INSERT INTO ai_action_audit(guild_id,actor_id,action,authorized,reason) VALUES($1,$2,'premium.guild.settings.update',TRUE,$3)", [req.guildId, req.session.user.id, fields.join(",")]);
+  res.json({ settings: result.rows[0] });
+});
+
+app.get("/api/premium/guilds/:guildId/knowledge", requireAuthenticated, requirePremiumGuild, async (req, res) => {
+  const result = await pool.query("SELECT id,title,content,status,created_at,updated_at FROM ai_knowledge_documents WHERE scope_type='guild' AND scope_id=$1 ORDER BY created_at DESC LIMIT 50", [req.guildId]);
+  res.json({ documents: result.rows });
+});
+
+app.post("/api/premium/guilds/:guildId/knowledge", requireAuthenticated, requirePremiumGuild, async (req, res) => {
+  const title = String(req.body?.title || "").trim().slice(0, 120);
+  const content = String(req.body?.content || "").trim().slice(0, 12000);
+  if (!title || content.length < 20) return res.status(400).json({ error: "invalid_knowledge_document" });
+  const hash = crypto.createHash("sha256").update(content).digest("hex");
+  const result = await pool.query(
+    "INSERT INTO ai_knowledge_documents(scope_type,scope_id,source_type,source_key,title,content,content_hash,status,metadata) VALUES('guild',$1,'manual',$2,$3,$4,$5,'pending',$6::jsonb) RETURNING id,title,status,created_at",
+    [req.guildId, "premium-panel:" + crypto.randomUUID(), title, content, hash, JSON.stringify({ submittedBy: req.session.user.id })]
+  );
+  await pool.query("INSERT INTO ai_action_audit(guild_id,actor_id,action,authorized,reason) VALUES($1,$2,'premium.knowledge.submit',TRUE,$3)", [req.guildId, req.session.user.id, title]);
+  res.status(201).json({ document: result.rows[0] });
+});
+
+app.get("/api/entitlements", requireOwner, async (_req, res) => {
+  const result = await pool.query("SELECT guild_id,tier,active,source,valid_until,updated_by,updated_at FROM dashboard_guild_entitlements ORDER BY updated_at DESC LIMIT 200");
+  res.json({ entitlements: result.rows });
+});
+
+app.put("/api/entitlements/:guildId", requireOwner, async (req, res) => {
+  const guildId = String(req.params.guildId || "");
+  const { tier, active, validUntil } = req.body || {};
+  if (!/^[0-9]{17,20}$/.test(guildId) || !["premium", "premium_plus"].includes(tier) || typeof active !== "boolean") return res.status(400).json({ error: "invalid_entitlement" });
+  const expiry = validUntil ? new Date(validUntil) : null;
+  if (validUntil && Number.isNaN(expiry.getTime())) return res.status(400).json({ error: "invalid_expiry" });
+  const result = await pool.query(
+    "INSERT INTO dashboard_guild_entitlements(guild_id,tier,active,source,valid_until,updated_by) VALUES($1,$2,$3,'manual',$4,$5) ON CONFLICT(guild_id) DO UPDATE SET tier=EXCLUDED.tier,active=EXCLUDED.active,source='manual',valid_until=EXCLUDED.valid_until,updated_by=EXCLUDED.updated_by,updated_at=NOW() RETURNING guild_id,tier,active,valid_until,updated_at",
+    [guildId, tier, active, expiry, req.session.user.id]
+  );
+  await pool.query("INSERT INTO ai_action_audit(guild_id,actor_id,action,authorized,reason) VALUES($1,$2,'premium.entitlement.update',TRUE,$3)", [guildId, req.session.user.id, tier + ":" + active]);
+  res.json({ entitlement: result.rows[0] });
+});
+
 app.get("/api/models",requireOwner,async(_req,res)=>{
   const result=await pool.query("SELECT setting_value FROM dashboard_settings WHERE setting_key='model_routing'");
   res.json({routes:result.rows[0]?.setting_value||{reasoning:["gemini","groq","ollama"],fast:["groq","gemini","ollama"],coding:["gemini","groq","ollama"]}});
@@ -293,7 +427,7 @@ function requireCsrf(req, res, next) {
   next();
 }
 app.use("/api", (req,res,next) => {
-  if (["POST","PATCH","PUT","DELETE"].includes(req.method) && req.path !== "/") return requireOwner(req,res,()=>requireCsrf(req,res,next));
+  if (["POST","PATCH","PUT","DELETE"].includes(req.method) && req.path !== "/") return requireAuthenticated(req,res,()=>requireCsrf(req,res,next));
   next();
 });
 
@@ -380,6 +514,7 @@ app.post("/api/providers/:name/test", requireOwner, rateLimit({windowMs:60_000,l
 });
 
 app.use(express.static(path.join(__dirname, "public"), { index: false, maxAge: isProduction ? "1h" : 0 }));
+app.get("/premium", (_req, res) => res.sendFile(path.join(__dirname, "public", "premium.html")));
 app.get("/{*splat}", (_req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
 
 ensureDashboardSchema().then(() => {
