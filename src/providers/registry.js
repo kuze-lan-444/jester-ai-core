@@ -28,8 +28,8 @@ function getProviderConfig(name, env = process.env) {
   const apiKey = (env[definition.apiKeyEnv] || "").trim();
   const configuredBaseUrl = (definition.baseUrl || env[definition.baseUrlEnv] || "").trim();
   // A key with no explicit URL means Ollama Cloud. Local Ollama still requires its own URL.
-  const baseUrl = (configuredBaseUrl || (name === "ollama" && apiKey ? OLLAMA_CLOUD_BASE_URL : ""))
-    .replace(/\\/+$/, "");
+  let baseUrl = configuredBaseUrl || (name === "ollama" && apiKey ? OLLAMA_CLOUD_BASE_URL : "");
+  while (baseUrl.endsWith("/")) baseUrl = baseUrl.slice(0, -1);
   const model = (env[definition.modelEnv] || "").trim();
 
   if (!baseUrl || !model || (!apiKey && !definition.optionalApiKey)) {
