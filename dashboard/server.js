@@ -170,7 +170,7 @@ app.get("/auth/discord/callback", async (req, res) => {
   }
 });
 
-app.post("/auth/logout", requireOwner, (req, res) => {
+app.post("/auth/logout", requireOwner, requireCsrf, (req, res) => {
   req.session.destroy(() => {
     res.clearCookie("jester.control.sid", { httpOnly: true, secure: isProduction, sameSite: "lax" });
     res.status(204).end();
@@ -216,7 +216,9 @@ app.get("/api/overview", requireOwner, async (_req, res) => {
 function requireCsrf(req, res, next) {
   const supplied = req.get("x-csrf-token");
   const expected = req.session?.csrfToken;
-  if (!supplied || !expected || !crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) {
+  const suppliedBuffer = Buffer.from(String(supplied || ""));
+  const expectedBuffer = Buffer.from(String(expected || ""));
+  if (!supplied || !expected || suppliedBuffer.length !== expectedBuffer.length || !crypto.timingSafeEqual(suppliedBuffer, expectedBuffer)) {
     return res.status(403).json({ error: "csrf_failed" });
   }
   next();
