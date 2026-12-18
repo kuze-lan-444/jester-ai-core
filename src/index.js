@@ -12,6 +12,7 @@ const orchestration=require("./orchestration/task-orchestrator");
 const executive=require("./orchestration/executive-manager");
 const memory=require("./memory/memory-store");
 const knowledge=require("./knowledge/knowledge-engine");
+const controlPlane=require("./control-plane/client");
 
 function createJesterAI({env=process.env,limits,handlers:customHandlers={},memoryAdapter=null,knowledgeAdapter=null}={}) {
  const router=modelRouter.createModelRouter({env});
@@ -35,5 +36,6 @@ module.exports={
  agents:{...agents,...agentHandlers},
  orchestration:{...orchestration,...executive},
  memory:{...memory},
- knowledge:{...knowledge}
+ knowledge:{...knowledge},
+ controlPlane:{...controlPlane}
 };
