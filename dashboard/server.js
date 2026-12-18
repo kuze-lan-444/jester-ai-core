@@ -57,6 +57,7 @@ async function ensureDashboardSchema() {
       repository TEXT,
       health_url TEXT,
       enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      ai_enabled BOOLEAN NOT NULL DEFAULT TRUE,
       last_seen_at TIMESTAMPTZ,
       last_status TEXT NOT NULL DEFAULT 'unknown',
       metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -75,6 +76,7 @@ async function ensureDashboardSchema() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `);
+  await pool.query("ALTER TABLE dashboard_bots ADD COLUMN IF NOT EXISTS ai_enabled BOOLEAN NOT NULL DEFAULT TRUE");
   for (const agent of BUILT_IN_AGENTS) {
     await pool.query(
       `INSERT INTO dashboard_agent_settings (agent_id, description, capabilities)
@@ -85,7 +87,7 @@ async function ensureDashboardSchema() {
   const bots = [
     ["moderation","JESTER Moderation","kuze-lan-444/jester-moderation"],
     ["game","JESTER Game","kuze-lan-444/jester-game-kardesim"],
-    ["activity","JESTER Activity","kuze-lan-444/jester-activity"]
+    ["playtime","JESTER Activity","kuze-lan-444/Jester-playtime"]
   ];
   for (const [id,name,repo] of bots) {
     await pool.query(
@@ -185,7 +187,72 @@ app.get("/api/me", (req, res) => {
   res.json({ authenticated: true, owner: req.session.owner, csrfToken: req.session.csrfToken });
 });
 
-app.get("/api/overview", requireOwner, async (_req, res) => {
+
+function readBotTokens() {
+  try {
+    const parsed=JSON.parse(process.env.DASHBOARD_BOT_TOKENS||"{}");
+    return parsed&&typeof parsed==="object"&&!Array.isArray(parsed)?parsed:{};
+  } catch { return {}; }
+}
+function safeTokenEqual(a,b) {
+  const left=Buffer.from(String(a||""));
+  const right=Buffer.from(String(b||""));
+  return left.length>0&&left.length===right.length&&crypto.timingSafeEqual(left,right);
+}
+function requireBotAuth(req,res,next) {
+  const botId=String(req.params.botId||"");
+  const tokens=readBotTokens();
+  const expected=tokens[botId];
+  const supplied=String(req.get("authorization")||"").replace(/^Bearer\\s+/i,"");
+  if(!expected||!safeTokenEqual(supplied,expected))return res.status(401).json({error:"bot_unauthorized"});
+  req.botId=botId;
+  next();
+}
+app.post("/internal/:botId/heartbeat", requireBotAuth, async (req,res) => {
+  const status=["online","degraded","offline"].includes(req.body?.status)?req.body.status:"online";
+  const meta=req.body?.metadata&&typeof req.body.metadata==="object"?req.body.metadata:{};
+  const result=await pool.query(
+    "UPDATE dashboard_bots SET last_seen_at=NOW(),last_status=$2,metadata=$3::jsonb,updated_at=NOW() WHERE bot_id=$1 RETURNING bot_id,last_seen_at,last_status",
+    [req.botId,status,JSON.stringify({guildCount:Number(meta.guildCount)||0,uptimeSeconds:Number(meta.uptimeSeconds)||0,version:String(meta.version||"").slice(0,40)})]
+  );
+  if(!result.rowCount)return res.status(404).json({error:"bot_not_registered"});
+  res.json({ok:true,bot:result.rows[0]});
+});
+app.get("/internal/:botId/config", requireBotAuth, async (req,res) => {
+  const [bot,agents,settings]=await Promise.all([
+    pool.query("SELECT ai_enabled FROM dashboard_bots WHERE bot_id=$1",[req.botId]),
+    pool.query("SELECT agent_id,enabled FROM dashboard_agent_settings"),
+    pool.query("SELECT setting_value FROM dashboard_settings WHERE setting_key='model_routing'")
+  ]);
+  if(!bot.rowCount)return res.status(404).json({error:"bot_not_registered"});
+  let guildSettings=[];
+  if(req.botId==="moderation") {
+    const result=await pool.query("SELECT guild_id,enabled,ticket_enabled,staff_assistant_enabled,language,monthly_message_limit,monthly_action_limit,retention_days FROM ai_guild_settings");
+    guildSettings=result.rows;
+  }
+  const routing=settings.rows[0]?.setting_value||{reasoning:["gemini","groq","ollama"],fast:["groq","gemini","ollama"],coding:["gemini","groq","ollama"]};
+  res.json({
+    botId:req.botId,aiEnabled:Boolean(bot.rows[0].ai_enabled),
+    agents:Object.fromEntries(agents.rows.map(a=>[a.agent_id,Boolean(a.enabled)])),
+    providerRoutes:routing,guildSettings,issuedAt:new Date().toISOString()
+  });
+});
+app.get("/api/models",requireOwner,async(_req,res)=>{
+  const result=await pool.query("SELECT setting_value FROM dashboard_settings WHERE setting_key='model_routing'");
+  res.json({routes:result.rows[0]?.setting_value||{reasoning:["gemini","groq","ollama"],fast:["groq","gemini","ollama"],coding:["gemini","groq","ollama"]}});
+});
+app.put("/api/models",requireOwner,async(req,res)=>{
+  const allowed=["gemini","groq","ollama"];
+  const routes=req.body?.routes;
+  const kinds=["reasoning","fast","coding"];
+  if(!routes||typeof routes!=="object"||kinds.some(k=>!Array.isArray(routes[k])||!routes[k].length||routes[k].some(p=>!allowed.includes(p))||new Set(routes[k]).size!==routes[k].length))
+    return res.status(400).json({error:"invalid_provider_routes"});
+  const safe=Object.fromEntries(kinds.map(k=>[k,routes[k]]));
+  await pool.query("INSERT INTO dashboard_settings(setting_key,setting_value) VALUES('model_routing',$1::jsonb) ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value,updated_at=NOW()",[JSON.stringify(safe)]);
+  await pool.query("INSERT INTO ai_action_audit(guild_id,actor_id,action,authorized,reason) VALUES('global',$1,'model.routing.update',TRUE,$2)",[process.env.DASHBOARD_OWNER_DISCORD_ID,JSON.stringify(safe)]);
+  res.json({routes:safe});
+});
+\napp.get("/api/overview", requireOwner, async (_req, res) => {
   try {
     const [usage, guilds, knowledge, audit] = await Promise.all([
       pool.query(`SELECT COUNT(*)::int AS requests,
@@ -242,14 +309,14 @@ app.patch("/api/agents/:id", requireOwner, async (req,res) => {
   res.json({agent:result.rows[0]});
 });
 app.get("/api/bots", requireOwner, async (_req,res) => {
-  const result=await pool.query("SELECT bot_id,display_name,repository,enabled,last_seen_at,last_status,updated_at FROM dashboard_bots ORDER BY bot_id");
+  const result=await pool.query("SELECT bot_id,display_name,repository,enabled,ai_enabled,last_seen_at,last_status,updated_at FROM dashboard_bots ORDER BY bot_id");
   res.json({bots:result.rows});
 });
 app.patch("/api/bots/:id", requireOwner, async (req,res) => {
-  if (typeof req.body?.enabled!=="boolean") return res.status(400).json({error:"invalid_enabled"});
-  const result=await pool.query("UPDATE dashboard_bots SET enabled=$2,updated_at=NOW() WHERE bot_id=$1 RETURNING bot_id,display_name,repository,enabled,last_seen_at,last_status",[String(req.params.id),req.body.enabled]);
+  if (typeof req.body?.aiEnabled!=="boolean") return res.status(400).json({error:"invalid_ai_enabled"});
+  const result=await pool.query("UPDATE dashboard_bots SET ai_enabled=$2,updated_at=NOW() WHERE bot_id=$1 RETURNING bot_id,display_name,repository,enabled,ai_enabled,last_seen_at,last_status",[String(req.params.id),req.body.aiEnabled]);
   if(!result.rowCount)return res.status(404).json({error:"bot_not_found"});
-  await pool.query("INSERT INTO ai_action_audit (guild_id,actor_id,action,authorized,reason) VALUES ('global',$1,'bot.toggle',TRUE,$2)",[process.env.DASHBOARD_OWNER_DISCORD_ID,String(req.params.id)+":"+req.body.enabled]);
+  await pool.query("INSERT INTO ai_action_audit (guild_id,actor_id,action,authorized,reason) VALUES ('global',$1,'bot.toggle',TRUE,$2)",[process.env.DASHBOARD_OWNER_DISCORD_ID,String(req.params.id)+":ai="+req.body.aiEnabled]);
   res.json({bot:result.rows[0]});
 });
 app.get("/api/guilds", requireOwner, async (_req,res) => {
