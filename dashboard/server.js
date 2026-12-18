@@ -119,7 +119,8 @@ app.get("/health", async (_req, res) => {
     const check = await pool.query(`SELECT
       to_regclass('public.ai_usage') AS ai_usage,
       to_regclass('public.ai_guild_settings') AS ai_guild_settings,
-      to_regclass('public.ai_knowledge_documents') AS ai_knowledge_documents,\n      to_regclass('public.ai_action_audit') AS ai_action_audit,
+      to_regclass('public.ai_knowledge_documents') AS ai_knowledge_documents,
+      to_regclass('public.ai_action_audit') AS ai_action_audit,
       to_regclass('public.dashboard_bots') AS dashboard_bots,
       to_regclass('public.dashboard_agent_settings') AS dashboard_agent_settings`);
     const missingTables = Object.entries(check.rows[0] || {}).filter(([, value]) => !value).map(([name]) => name);
