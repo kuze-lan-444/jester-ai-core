@@ -116,8 +116,15 @@ function requireOwner(req, res, next) {
 
 app.get("/health", async (_req, res) => {
   try {
-    await pool.query("SELECT 1");
-    res.json({ ok: true, service: "jester-ai-control-center", database: "connected" });
+    const check = await pool.query(`SELECT
+      to_regclass('public.ai_usage') AS ai_usage,
+      to_regclass('public.ai_guild_settings') AS ai_guild_settings,
+      to_regclass('public.ai_knowledge_documents') AS ai_knowledge_documents,
+      to_regclass('public.dashboard_bots') AS dashboard_bots,
+      to_regclass('public.dashboard_agent_settings') AS dashboard_agent_settings`);
+    const missingTables = Object.entries(check.rows[0] || {}).filter(([, value]) => !value).map(([name]) => name);
+    if (missingTables.length) return res.status(503).json({ ok: false, service: "jester-ai-control-center", database: "connected", missingTables });
+    res.json({ ok: true, service: "jester-ai-control-center", database: "connected", schema: "ready" });
   } catch {
     res.status(503).json({ ok: false, service: "jester-ai-control-center", database: "unavailable" });
   }
