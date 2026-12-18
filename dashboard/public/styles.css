@@ -2,3 +2,6 @@
 .switch{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:11px}.switch input{accent-color:#a78bfa}.actions{display:flex;gap:8px;flex-wrap:wrap}.secondary:disabled{opacity:.5;cursor:wait}button{font:inherit}
 .settings-row{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin:16px 0}.settings-row label{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:11px}.settings-row input[type=checkbox]{accent-color:#a78bfa}.settings-row input[type=number]{width:90px;background:#09090d;color:var(--text);border:1px solid var(--line);padding:7px;border-radius:6px}.audit-row{display:flex;align-items:center;justify-content:space-between;gap:12px}.account{display:flex;align-items:center;gap:10px}@media(max-width:620px){.settings-row{align-items:flex-start;flex-direction:column}}
 .progress-fill{width:38%}
+.route-row{display:grid;grid-template-columns:110px 150px 1fr;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid var(--line)}
+.route-row select{background:#111;color:var(--text);border:1px solid var(--line);padding:8px;border-radius:6px}
+@media(max-width:600px){.route-row{grid-template-columns:1fr 1fr}.route-row small{grid-column:1/-1}}
