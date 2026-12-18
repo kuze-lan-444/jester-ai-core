@@ -113,3 +113,13 @@ test("denies unknown AI actions by default", async () => {
   assert.equal(result.allowed, false);
   assert.equal(result.code, "unknown_action");
 });
+
+test("allows a warning through the JESTER warn permission without requiring Discord ban rights", async () => {
+  const result = await authorizeAction({
+    action: "warn",
+    actorMember: member("chat-mod", [], 5),
+    hasJesterPermission: async (_member, permission) => permission === "warn"
+  });
+
+  assert.equal(result.allowed, true);
+});
