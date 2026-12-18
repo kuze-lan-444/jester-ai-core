@@ -23,7 +23,7 @@ Set these on the new dashboard service:
 - `DISCORD_CLIENT_SECRET`: Discord OAuth client secret
 - `DISCORD_REDIRECT_URI`: `https://YOUR-DASHBOARD-DOMAIN/auth/discord/callback`
 - `AI_DATABASE_URL`: the dedicated JESTER AI PostgreSQL connection string
-- `DASHBOARD_BOT_TOKENS`: JSON object with unique long random tokens for `moderation`, `game`, and `playtime`.
+- `DASHBOARD_BOT_TOKENS`: JSON object with unique random tokens of at least 32 characters for `moderation`, `game`, and `playtime`. This variable is required before the dashboard can start.
 - `GEMINI_API_KEY`, `GROQ_API_KEY`, `OLLAMA_API_KEY`: provider keys, copied into this service only if you want dashboard live connectivity tests
 - Optional model overrides: `GEMINI_MODEL`, `GROQ_MODEL`, `OLLAMA_MODEL`, `OLLAMA_BASE_URL`, `AI_DATABASE_SSL`
 
@@ -60,4 +60,4 @@ Merge only after both CI jobs pass. A live deployment still requires the owner's
 
 Each bot sends an authenticated heartbeat every 30 seconds and polls central AI configuration. Set `DASHBOARD_BOT_TOKENS` on the dashboard service to a JSON object mapping `moderation`, `game`, and `playtime` to independent random tokens. On each Render bot service set `JESTER_CONTROL_URL=https://YOUR-DASHBOARD-DOMAIN` and its matching `JESTER_CONTROL_TOKEN`. Never reuse Discord bot tokens as control-plane tokens.
 
-The bot inventory switch controls AI access only; it does not stop or restart the Discord bot. Agent enable/disable and provider routes are delivered to connected processes on their next config poll (up to 30 seconds). Moderation applies these controls; Game and Activity currently provide heartbeat/metadata only.
+The dashboard also requires a session secret of at least 32 characters and a numeric Discord owner ID. The bot inventory switch controls AI access only; it does not stop or restart the Discord bot. Agent enable/disable and provider routes are delivered to connected processes on their next config poll (up to 30 seconds). Moderation applies these controls; Game and Activity currently provide heartbeat/metadata only.
