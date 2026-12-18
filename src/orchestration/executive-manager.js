@@ -63,7 +63,8 @@ function createExecutiveManager({ router, orchestrator }) {
       let response = plan.response;
       let synthesis = null;
       if (results.length) {
-        synthesis = await router.complete({ kind }, {
+        const synthesisKind = kind === "private" || plan.tasks.some(task => task.kind === "private") ? "private" : kind;
+        synthesis = await router.complete({ kind: synthesisKind }, {
           messages: [
             { role: "system", content: SYNTHESIS_PROMPT },
             { role: "user", content: JSON.stringify({ request: input, managerDraft: plan.response, specialistResults: results }) }
