@@ -11,6 +11,7 @@ const rateLimit = require("express-rate-limit");
 const { listConfiguredProviders, getProviderConfig } = require("../src/providers/registry");
 const { completeWithProvider } = require("../src/providers/model-gateway");
 const { BUILT_IN_AGENTS } = require("../src/agents/registry");
+const { isAuthorizedBot } = require("./bot-auth");
 
 const app = express();
 const isProduction = process.env.NODE_ENV === "production";
@@ -188,24 +189,10 @@ app.get("/api/me", (req, res) => {
 });
 
 
-function readBotTokens() {
-  try {
-    const parsed=JSON.parse(process.env.DASHBOARD_BOT_TOKENS||"{}");
-    return parsed&&typeof parsed==="object"&&!Array.isArray(parsed)?parsed:{};
-  } catch { return {}; }
-}
-function safeTokenEqual(a,b) {
-  const left=Buffer.from(String(a||""));
-  const right=Buffer.from(String(b||""));
-  return left.length>0&&left.length===right.length&&crypto.timingSafeEqual(left,right);
-}
 function requireBotAuth(req,res,next) {
-  const botId=String(req.params.botId||"");
-  const tokens=readBotTokens();
-  const expected=tokens[botId];
-  const supplied=String(req.get("authorization")||"").replace(/^Bearer\s+/i,"");
-  if(!expected||!safeTokenEqual(supplied,expected))return res.status(401).json({error:"bot_unauthorized"});
-  req.botId=botId;
+  if(!isAuthorizedBot(String(req.params.botId||""),req.get("authorization"),process.env))
+    return res.status(401).json({error:"bot_unauthorized"});
+  req.botId=String(req.params.botId);
   next();
 }
 app.post("/internal/:botId/heartbeat", requireBotAuth, async (req,res) => {
