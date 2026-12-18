@@ -203,7 +203,7 @@ function requireBotAuth(req,res,next) {
   const botId=String(req.params.botId||"");
   const tokens=readBotTokens();
   const expected=tokens[botId];
-  const supplied=String(req.get("authorization")||"").replace(/^Bearer\\s+/i,"");
+  const supplied=String(req.get("authorization")||"").replace(/^Bearer\s+/i,"");
   if(!expected||!safeTokenEqual(supplied,expected))return res.status(401).json({error:"bot_unauthorized"});
   req.botId=botId;
   next();
