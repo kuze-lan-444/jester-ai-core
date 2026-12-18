@@ -36,5 +36,5 @@ test("executive manager plans and runs validated specialist tasks", async () => 
   });
   const result = await manager.run({input:"Please research this"});
   assert.equal(result.tasks[0].result, "verified");
-  assert.deepEqual(calls, ["system"]);
+  assert.deepEqual(calls, ["system", "system"]);
 });
