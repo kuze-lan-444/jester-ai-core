@@ -43,3 +43,16 @@ test("Ollama Cloud is listed with the other configured cloud providers", () => {
     OLLAMA_MODEL: "deepseek-v4.1-flash"
   }), ["gemini", "groq", "ollama"]);
 });
+
+test("provider model defaults are used when model overrides are omitted", () => {
+  assert.equal(getProviderConfig("gemini", { GEMINI_API_KEY: "g" }).model, "gemini-3.8-flash");
+  assert.equal(getProviderConfig("groq", { GROQ_API_KEY: "g" }).model, "openai/gpt-oss-120b");
+  assert.equal(getProviderConfig("ollama", { OLLAMA_API_KEY: "o" }).model, "deepseek-v4.1-flash");
+});
+
+test("explicit model environment values override provider defaults", () => {
+  assert.equal(getProviderConfig("gemini", {
+    GEMINI_API_KEY: "g",
+    GEMINI_MODEL: "custom-gemini"
+  }).model, "custom-gemini");
+});
