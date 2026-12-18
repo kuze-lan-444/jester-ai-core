@@ -2,67 +2,48 @@
 
 Shared AI foundation for the JESTER bot ecosystem.
 
-## Current status
+## Architecture
 
-Stage 0.1 introduces the security boundary that every AI-triggered action must pass through. The model may interpret a request, but it never decides whether the requester is authorized.
+JESTER uses a hierarchical hybrid multi-agent architecture:
 
-## Security model
+- **Executive layer:** task orchestration and delegation.
+- **Model gateway:** Gemini, Groq, and local Ollama adapters through an OpenAI-compatible interface.
+- **Model router:** task-aware provider order with fallback; private tasks are local-only.
+- **Specialists:** research, coding, memory, security, Discord, and quality agents.
+- **Safety boundary:** Discord actions must still pass the independent permission guard in this package and the bot's own authorization adapter.
 
-For a destructive moderation action, the Core checks:
+The registry describes specialists; handlers are explicitly injected by the host application. No agent can execute arbitrary tools or Discord actions merely by being registered.
 
-1. The requested action exists in the allowlisted action policy.
-2. The requester has the matching JESTER role permission (unless they are the guild owner or have Manage Server, matching the current JESTER Moderation policy).
-3. The requester has the required native Discord permission.
-4. The bot has the required native Discord permission.
-5. The requester and bot both outrank the target member in Discord's role hierarchy.
+## Provider environment
 
-If the permission store cannot be reached, authorization fails closed. Never execute an action when this check returns `allowed: false`.
+- Gemini: `GEMINI_API_KEY`, `GEMINI_MODEL`
+- Groq: `GROQ_API_KEY`, `GROQ_MODEL`
+- Ollama: `OLLAMA_BASE_URL`, `OLLAMA_MODEL`; `OLLAMA_API_KEY` is optional for local instances.
 
-The JESTER Moderation adapter should implement `hasJesterPermission(member, permission)` by querying the existing `staff_role_permissions` table using the member's role IDs. The Core does not connect directly to the Moderation database.
+Ollama example base URL: `http://127.0.0.1:11434/v1`.
 
-## Usage
+Provider availability is configuration-based; actual model access, free-tier quotas, and model identifiers depend on the provider account and must be verified at runtime.
 
-```js
-const { security } = require("./src");
+## Routing
 
-const decision = await security.authorizeAction({
-  action: "ban",
-  actorMember: interaction.member,
-  botMember: interaction.guild.members.me,
-  targetMember,
-  hasJesterPermission: async (member, permission) => {
-    // Query the trusted JESTER permission store here.
-    return permissionStore.hasPermission(
-      interaction.guildId,
-      member.roles.cache.map(role => role.id),
-      permission
-    );
-  }
-});
+- `fast`: Groq -> Gemini -> Ollama
+- `reasoning` / `coding`: Gemini -> Groq -> Ollama
+- `private` / `local`: Ollama only
 
-if (!decision.allowed) {
-  return interaction.reply({
-    content: decision.message,
-    ephemeral: true
-  });
-}
+Private tasks never fall back to a cloud provider.
 
-// Only execute the Discord action after the authorization gate passes.
-await targetMember.ban({ reason });
-```
+## Agent orchestration
+
+Use `createAgentRegistry()` and `createTaskOrchestrator({ registry, handlers, limits })`. Handlers are application-provided functions. Delegation is bounded by maximum depth and delegation count. Dynamic agents should be created only from validated templates and remain subject to these limits.
+
+## Security
+
+The model may interpret a request, but it never decides whether the requester is authorized. Destructive Discord actions require the existing allowlisted permission guard, the bot adapter's trusted permission lookup, Discord permission checks, hierarchy checks, and an audit record. High-impact actions should require explicit confirmation.
 
 ## Development
 
 - Node.js 22 or newer
 - `npm install`
 - `npm test`
-
-## Planned modules
-
-- Provider-independent AI model gateway
-- Shared knowledge base for bot documentation and repository learning
-- Per-bot capability registry
-- Ticket support and staff assistant adapters
-- Usage limits, retention policies, and audit events
 
 Do not put bot tokens, database credentials, private member data, or `.env` files into the knowledge base.
