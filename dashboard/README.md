@@ -2,7 +2,9 @@
 
 Owner-only central control plane for the JESTER ecosystem.
 
-For the exact step-by-step setup, use [DEPLOYMENT.md](./DEPLOYMENT.md).\n\n## 1. Render service
+For the exact step-by-step setup, use [DEPLOYMENT.md](./DEPLOYMENT.md).
+
+## 1. Render service
 
 Create a **new Web Service** from repository `kuze-lan-444/jester-ai-core`. Do not change the existing Moderation service.
 
