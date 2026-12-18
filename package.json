@@ -1,0 +1,18 @@
+{
+  "name": "jester-ai-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shared AI core and security layer for the JESTER bot ecosystem.",
+  "main": "src/index.js",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test",
+    "test:watch": "node --test --watch"
+  },
+  "dependencies": {
+    "discord.js": "^14.28.1"
+  }
+}
