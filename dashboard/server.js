@@ -162,7 +162,7 @@ app.get("/api/overview", requireOwner, async (_req, res) => {
 });
 
 app.use(express.static(path.join(__dirname, "public"), { index: false, maxAge: isProduction ? "1h" : 0 }));
-app.get("*", (_req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
+app.get("/{*splat}", (_req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
 
 const server = app.listen(Number(process.env.PORT || 3000), () => {
   console.log(`[JESTER CONTROL] Listening on port ${process.env.PORT || 3000}`);
