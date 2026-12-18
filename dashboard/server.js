@@ -24,7 +24,7 @@ if (missing.length) {
 }
 const botTokens = readBotTokens(process.env);
 const missingBotTokens = ["moderation", "game", "playtime"].filter(id => typeof botTokens[id] !== "string" || botTokens[id].length < 32);
-if (process.env.DASHBOARD_SESSION_SECRET.length < 32 || !/^\\d{17,20}$/.test(process.env.DASHBOARD_OWNER_DISCORD_ID) || missingBotTokens.length) {
+if (process.env.DASHBOARD_SESSION_SECRET.length < 32 || !/^[0-9]{17,20}$/.test(process.env.DASHBOARD_OWNER_DISCORD_ID) || missingBotTokens.length) {
   console.error("[JESTER CONTROL] Invalid security configuration. Use a 32+ character session secret, numeric Discord owner ID, and 32+ character tokens for each registered bot.");
   process.exit(1);
 }
