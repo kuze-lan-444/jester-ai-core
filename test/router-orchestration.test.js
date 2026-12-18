@@ -53,3 +53,22 @@ test("orchestrator rejects unregistered handlers", async () => {
     error => error.code === "agent_handler_unavailable"
   );
 });
+
+test("orchestrator enforces a shared delegation budget across siblings", async () => {
+  const registry = createAgentRegistry();
+  const orchestrator = createTaskOrchestrator({
+    registry,
+    handlers: {
+      coding: async (_task, context) => {
+        await context.delegate({ capability: "quality", input: "first" });
+        return context.delegate({ capability: "quality", input: "second" });
+      },
+      quality: async () => "reviewed"
+    },
+    limits: { maxDelegations: 1, maxDepth: 2 }
+  });
+  await assert.rejects(
+    orchestrator.runTask({ capability: "coding" }),
+    error => error.code === "max_delegations_exceeded"
+  );
+});
