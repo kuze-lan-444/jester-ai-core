@@ -8,7 +8,9 @@ const PgSession = require("connect-pg-simple")(session);
 const { Pool } = require("pg");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
-const { listConfiguredProviders } = require("../src/providers/registry");
+const { listConfiguredProviders, getProviderConfig } = require("../src/providers/registry");
+const { completeWithProvider } = require("../src/providers/model-gateway");
+const { BUILT_IN_AGENTS } = require("../src/agents/registry");
 
 const app = express();
 const isProduction = process.env.NODE_ENV === "production";
@@ -45,6 +47,54 @@ app.use(session({
     maxAge: 8 * 60 * 60 * 1000
   }
 }));
+
+
+async function ensureDashboardSchema() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS dashboard_bots (
+      bot_id TEXT PRIMARY KEY,
+      display_name TEXT NOT NULL,
+      repository TEXT,
+      health_url TEXT,
+      enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      last_seen_at TIMESTAMPTZ,
+      last_status TEXT NOT NULL DEFAULT 'unknown',
+      metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS dashboard_agent_settings (
+      agent_id TEXT PRIMARY KEY,
+      enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      description TEXT NOT NULL,
+      capabilities JSONB NOT NULL DEFAULT '[]'::jsonb,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS dashboard_settings (
+      setting_key TEXT PRIMARY KEY,
+      setting_value JSONB NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+  for (const agent of BUILT_IN_AGENTS) {
+    await pool.query(
+      `INSERT INTO dashboard_agent_settings (agent_id, description, capabilities)
+       VALUES ($1,$2,$3::jsonb) ON CONFLICT (agent_id) DO NOTHING`,
+      [agent.id, agent.description, JSON.stringify(agent.capabilities)]
+    );
+  }
+  const bots = [
+    ["moderation","JESTER Moderation","kuze-lan-444/jester-moderation"],
+    ["game","JESTER Game","kuze-lan-444/jester-game-kardesim"],
+    ["activity","JESTER Activity","kuze-lan-444/jester-activity"]
+  ];
+  for (const [id,name,repo] of bots) {
+    await pool.query(
+      `INSERT INTO dashboard_bots (bot_id,display_name,repository)
+       VALUES ($1,$2,$3) ON CONFLICT (bot_id) DO NOTHING`,
+      [id,name,repo]
+    );
+  }
+}
 
 function requireOwner(req, res, next) {
   if (!req.session?.owner?.id) return res.status(401).json({ error: "unauthorized" });
@@ -131,7 +181,8 @@ app.get("/api/me", (req, res) => {
   if (!req.session?.owner?.id || req.session.owner.id !== process.env.DASHBOARD_OWNER_DISCORD_ID) {
     return res.json({ authenticated: false });
   }
-  res.json({ authenticated: true, owner: req.session.owner });
+  if (!req.session.csrfToken) req.session.csrfToken = crypto.randomBytes(32).toString("hex");
+  res.json({ authenticated: true, owner: req.session.owner, csrfToken: req.session.csrfToken });
 });
 
 app.get("/api/overview", requireOwner, async (_req, res) => {
@@ -161,9 +212,95 @@ app.get("/api/overview", requireOwner, async (_req, res) => {
   }
 });
 
+
+function requireCsrf(req, res, next) {
+  const supplied = req.get("x-csrf-token");
+  const expected = req.session?.csrfToken;
+  if (!supplied || !expected || !crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) {
+    return res.status(403).json({ error: "csrf_failed" });
+  }
+  next();
+}
+app.use("/api", (req,res,next) => {
+  if (["POST","PATCH","PUT","DELETE"].includes(req.method) && req.path !== "/") return requireOwner(req,res,()=>requireCsrf(req,res,next));
+  next();
+});
+
+app.get("/api/agents", requireOwner, async (_req,res) => {
+  const result = await pool.query("SELECT agent_id,enabled,description,capabilities,updated_at FROM dashboard_agent_settings ORDER BY agent_id");
+  res.json({ agents: result.rows });
+});
+app.patch("/api/agents/:id", requireOwner, async (req,res) => {
+  const id=String(req.params.id||"");
+  const enabled=req.body?.enabled;
+  if (typeof enabled!=="boolean") return res.status(400).json({error:"invalid_enabled"});
+  const result=await pool.query("UPDATE dashboard_agent_settings SET enabled=$2,updated_at=NOW() WHERE agent_id=$1 RETURNING agent_id,enabled,description,capabilities,updated_at",[id,enabled]);
+  if (!result.rowCount) return res.status(404).json({error:"agent_not_found"});
+  await pool.query("INSERT INTO ai_action_audit (guild_id,actor_id,action,authorized,reason) VALUES ('global',$1,'agent.toggle',TRUE,$2)",[process.env.DASHBOARD_OWNER_DISCORD_ID,id+":"+enabled]);
+  res.json({agent:result.rows[0]});
+});
+app.get("/api/bots", requireOwner, async (_req,res) => {
+  const result=await pool.query("SELECT bot_id,display_name,repository,enabled,last_seen_at,last_status,updated_at FROM dashboard_bots ORDER BY bot_id");
+  res.json({bots:result.rows});
+});
+app.patch("/api/bots/:id", requireOwner, async (req,res) => {
+  if (typeof req.body?.enabled!=="boolean") return res.status(400).json({error:"invalid_enabled"});
+  const result=await pool.query("UPDATE dashboard_bots SET enabled=$2,updated_at=NOW() WHERE bot_id=$1 RETURNING bot_id,display_name,repository,enabled,last_seen_at,last_status",[String(req.params.id),req.body.enabled]);
+  if(!result.rowCount)return res.status(404).json({error:"bot_not_found"});
+  await pool.query("INSERT INTO ai_action_audit (guild_id,actor_id,action,authorized,reason) VALUES ('global',$1,'bot.toggle',TRUE,$2)",[process.env.DASHBOARD_OWNER_DISCORD_ID,String(req.params.id)+":"+req.body.enabled]);
+  res.json({bot:result.rows[0]});
+});
+app.get("/api/guilds", requireOwner, async (_req,res) => {
+  const result=await pool.query("SELECT guild_id,enabled,ticket_enabled,staff_assistant_enabled,language,monthly_message_limit,monthly_action_limit,retention_days,updated_at FROM ai_guild_settings ORDER BY updated_at DESC LIMIT 200");
+  res.json({guilds:result.rows});
+});
+app.patch("/api/guilds/:id", requireOwner, async (req,res) => {
+  const allowed=["enabled","ticket_enabled","staff_assistant_enabled","language","monthly_message_limit","monthly_action_limit","retention_days"];
+  const fields=Object.keys(req.body||{});
+  if(!fields.length||fields.some(k=>!allowed.includes(k)))return res.status(400).json({error:"invalid_fields"});
+  const values=[String(req.params.id)];
+  const assignments=fields.map((key,i)=>{values.push(req.body[key]);return `${key}=${i+2}`});
+  const result=await pool.query(`UPDATE ai_guild_settings SET ${assignments.join(",")},updated_at=NOW() WHERE guild_id=$1 RETURNING *`,values);
+  if(!result.rowCount)return res.status(404).json({error:"guild_not_found"});
+  await pool.query("INSERT INTO ai_action_audit (guild_id,actor_id,action,authorized,reason) VALUES ($1,$2,'guild.settings.update',TRUE,$3)",[String(req.params.id),process.env.DASHBOARD_OWNER_DISCORD_ID,fields.join(",")]);
+  res.json({settings:result.rows[0]});
+});
+app.get("/api/knowledge", requireOwner, async (req,res) => {
+  const status=["pending","approved","rejected","superseded"].includes(req.query.status)?req.query.status:"pending";
+  const result=await pool.query("SELECT id,scope_type,scope_id,source_type,source_key,title,content,status,metadata,created_at,updated_at FROM ai_knowledge_documents WHERE status=$1 ORDER BY created_at DESC LIMIT 100",[status]);
+  res.json({documents:result.rows});
+});
+app.patch("/api/knowledge/:id", requireOwner, async (req,res) => {
+  const status=req.body?.status;
+  if(!["approved","rejected","superseded"].includes(status))return res.status(400).json({error:"invalid_status"});
+  const result=await pool.query("UPDATE ai_knowledge_documents SET status=$2,updated_at=NOW() WHERE id=$1 RETURNING id,status,title",[req.params.id,status]);
+  if(!result.rowCount)return res.status(404).json({error:"document_not_found"});
+  await pool.query("INSERT INTO ai_action_audit (guild_id,actor_id,action,authorized,reason) VALUES ('global',$1,'knowledge.review',TRUE,$2)",[process.env.DASHBOARD_OWNER_DISCORD_ID,String(req.params.id)+":"+status]);
+  res.json({document:result.rows[0]});
+});
+app.get("/api/audit", requireOwner, async (_req,res) => {
+  const result=await pool.query("SELECT id,guild_id,channel_id,actor_id,action,target_id,authorized,denial_code,reason,created_at FROM ai_action_audit ORDER BY created_at DESC LIMIT 100");
+  res.json({events:result.rows});
+});
+app.post("/api/providers/:name/test", requireOwner, async (req,res) => {
+  const name=String(req.params.name);
+  if(!["gemini","groq","ollama"].includes(name))return res.status(404).json({error:"provider_not_found"});
+  const config=getProviderConfig(name,process.env);
+  if(!config.configured)return res.status(400).json({ok:false,error:"provider_not_configured"});
+  const started=Date.now();
+  try {
+    const result=await completeWithProvider(name,{env:process.env,messages:[{role:"user",content:"Reply with exactly: JESTER_OK"}],maxTokens:12,temperature:0});
+    res.json({ok:true,provider:name,model:result.model,latencyMs:Date.now()-started});
+  } catch(err) {
+    console.error("[JESTER CONTROL] Provider test failed:",name,err.code||err.message);
+    res.status(502).json({ok:false,provider:name,error:err.code||"provider_error"});
+  }
+});
+
 app.use(express.static(path.join(__dirname, "public"), { index: false, maxAge: isProduction ? "1h" : 0 }));
 app.get("/{*splat}", (_req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
 
+ensureDashboardSchema().then(() => {
 const server = app.listen(Number(process.env.PORT || 3000), () => {
   console.log(`[JESTER CONTROL] Listening on port ${process.env.PORT || 3000}`);
 });
