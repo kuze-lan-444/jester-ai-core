@@ -12,6 +12,7 @@ const { listConfiguredProviders, getProviderConfig } = require("../src/providers
 const { completeWithProvider } = require("../src/providers/model-gateway");
 const { BUILT_IN_AGENTS } = require("../src/agents/registry");
 const { isAuthorizedBot, readBotTokens } = require("./bot-auth");
+const { canManageGuild, isEntitlementActive } = require("./guild-access");
 
 const app = express();
 const isProduction = process.env.NODE_ENV === "production";
@@ -144,9 +145,7 @@ async function requirePremiumGuild(req, res, next) {
     const guilds = await fetchDiscordGuilds(req);
     const guild = guilds.find(item => item.id === guildId);
     if (!guild) return res.status(403).json({ error: "guild_access_denied" });
-    const permissions = BigInt(guild.permissions || "0");
-    const canManage = guild.owner === true || (permissions & 0x8n) === 0x8n || (permissions & 0x20n) === 0x20n;
-    if (!canManage) return res.status(403).json({ error: "guild_manage_permission_required" });
+    if (!canManageGuild(guild)) return res.status(403).json({ error: "guild_manage_permission_required" });
     const entitlement = await pool.query(
       "SELECT guild_id,tier,valid_until FROM dashboard_guild_entitlements WHERE guild_id=$1 AND active=TRUE AND (valid_until IS NULL OR valid_until>NOW())",
       [guildId]
@@ -292,10 +291,7 @@ app.get("/internal/:botId/config", requireBotAuth, async (req,res) => {
 app.get("/api/premium/guilds", requireAuthenticated, async (req, res) => {
   try {
     const guilds = await fetchDiscordGuilds(req);
-    const manageable = guilds.filter(guild => {
-      const permissions = BigInt(guild.permissions || "0");
-      return guild.owner === true || (permissions & 0x8n) === 0x8n || (permissions & 0x20n) === 0x20n;
-    });
+    const manageable = guilds.filter(canManageGuild);
     const ids = manageable.map(guild => guild.id);
     const entitlements = ids.length
       ? await pool.query("SELECT guild_id,tier,active,valid_until FROM dashboard_guild_entitlements WHERE guild_id=ANY($1::text[])", [ids])
@@ -303,7 +299,7 @@ app.get("/api/premium/guilds", requireAuthenticated, async (req, res) => {
     const byGuild = new Map(entitlements.rows.map(row => [row.guild_id, row]));
     res.json({ guilds: manageable.map(guild => {
       const entitlement = byGuild.get(guild.id);
-      const active = Boolean(entitlement?.active) && (!entitlement.valid_until || new Date(entitlement.valid_until) > new Date());
+      const active = isEntitlementActive(entitlement);
       return { id: guild.id, name: String(guild.name || "Discord server").slice(0, 100), icon: guild.icon || null, premium: active, tier: active ? entitlement.tier : null };
     }) });
   } catch (error) {
