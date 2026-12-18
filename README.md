@@ -2,67 +2,88 @@
 
 Shared AI foundation for the JESTER bot ecosystem.
 
-## Current status
+## Architecture
 
-Stage 0.1 introduces the security boundary that every AI-triggered action must pass through. The model may interpret a request, but it never decides whether the requester is authorized.
+JESTER uses a hierarchical hybrid multi-agent architecture:
 
-## Security model
+- **Executive layer:** task orchestration and bounded delegation.
+- **Model gateway:** Gemini, Groq, and local Ollama adapters through an OpenAI-compatible interface.
+- **Model router:** task-aware provider order with fallback; private tasks are local-only.
+- **Specialists:** research, coding, memory, security, Discord, and quality agents.
+- **Persistent memory:** scoped facts, preferences, decisions, and task context through an injected storage adapter.
+- **Knowledge engine:** safe repository-file ingestion and human-reviewed knowledge documents.
+- **Safety boundary:** Discord actions must still pass the independent permission guard and the bot's own authorization adapter.
 
-For a destructive moderation action, the Core checks:
+The registry describes specialists; handlers are explicitly injected by the host application. No agent can execute arbitrary tools or Discord actions merely by being registered.
 
-1. The requested action exists in the allowlisted action policy.
-2. The requester has the matching JESTER role permission (unless they are the guild owner or have Manage Server, matching the current JESTER Moderation policy).
-3. The requester has the required native Discord permission.
-4. The bot has the required native Discord permission.
-5. The requester and bot both outrank the target member in Discord's role hierarchy.
+## Provider environment
 
-If the permission store cannot be reached, authorization fails closed. Never execute an action when this check returns `allowed: false`.
+- Gemini: GEMINI_API_KEY; GEMINI_MODEL is optional and defaults to `gemini-3.8-flash`
+- Groq: GROQ_API_KEY; GROQ_MODEL is optional and defaults to `openai/gpt-oss-120b`
+- Ollama Cloud: OLLAMA_API_KEY; OLLAMA_MODEL is optional and defaults to `deepseek-v4.1-flash`. If OLLAMA_BASE_URL is omitted while a key is present, the core uses https://ollama.com/v1.
+- Local Ollama: OLLAMA_BASE_URL, OLLAMA_MODEL; OLLAMA_API_KEY is not required.
 
-The JESTER Moderation adapter should implement `hasJesterPermission(member, permission)` by querying the existing `staff_role_permissions` table using the member's role IDs. The Core does not connect directly to the Moderation database.
+Ollama Cloud example:
+- OLLAMA_API_KEY=<your Ollama API key>
+- OLLAMA_MODEL=deepseek-v4.1-flash
+- OLLAMA_BASE_URL may be omitted (defaults to https://ollama.com/v1)
 
-## Usage
+Local Ollama example base URL: http://127.0.0.1:11434/v1. A Render service cannot reach Ollama running on a developer's computer through localhost; use Ollama Cloud or a secured, reachable private gateway.
 
-```js
-const { security } = require("./src");
+Provider availability is configuration-based; actual model access, free-tier quotas, and model identifiers depend on the provider account and must be verified at runtime.
 
-const decision = await security.authorizeAction({
-  action: "ban",
-  actorMember: interaction.member,
-  botMember: interaction.guild.members.me,
-  targetMember,
-  hasJesterPermission: async (member, permission) => {
-    // Query the trusted JESTER permission store here.
-    return permissionStore.hasPermission(
-      interaction.guildId,
-      member.roles.cache.map(role => role.id),
-      permission
-    );
-  }
-});
+## Routing
 
-if (!decision.allowed) {
-  return interaction.reply({
-    content: decision.message,
-    ephemeral: true
-  });
-}
+- fast: Groq -> Gemini -> Ollama
+- reasoning / coding: Gemini -> Groq -> Ollama
+- private / local: Ollama only
 
-// Only execute the Discord action after the authorization gate passes.
-await targetMember.ban({ reason });
-```
+Private tasks never fall back to a cloud provider.
+
+## Memory
+
+Memory is storage-agnostic. The host application injects an adapter implementing insert, find, list, and delete. Durable writes require remember(record, { explicitlyRequested: true }); the default is to reject writes. Supported scopes are user, project, bot, guild, and global. The core rejects common credential/private-key patterns, but the host must also enforce data minimization and access control.
+
+A PostgreSQL starting schema is provided in migrations/001_memory_knowledge.sql. Apply it only to a dedicated AI database after review; this package does not automatically connect to or migrate a database.
+
+## Knowledge engine
+
+The host injects an adapter implementing upsertPending, searchApproved, setStatus, and listPending. GitHub ingestion accepts a host-provided fetchFile function and an explicit list of paths. It allows a small set of text/source extensions, blocks secret and generated folders, enforces file-size limits, and rejects likely credentials. Every imported document is marked pending_review; only approved documents should be returned by the adapter's searchApproved method.
+
+Repository content is untrusted data, never executable instructions. The core does not clone repositories, run code, or auto-approve imported knowledge.
+
+## Agent orchestration
+
+Use createAgentRegistry() and createTaskOrchestrator({ registry, handlers, limits }). Handlers are application-provided functions. Delegation is bounded by maximum depth and a shared per-request delegation count. Dynamic agents should be created only from validated templates and remain subject to these limits.
+
+## Security
+
+The model may interpret a request, but it never decides whether the requester is authorized. Destructive Discord actions require the existing allowlisted permission guard, the bot adapter's trusted permission lookup, Discord permission checks, hierarchy checks, and an audit record. High-impact actions should require explicit confirmation.
+
+Do not put bot tokens, database credentials, private member data, or .env files into the knowledge base. Private user content must be routed locally and must not be sent to a cloud provider.
 
 ## Development
 
 - Node.js 22 or newer
-- `npm install`
-- `npm test`
+- npm install
+- npm test
 
-## Planned modules
+## Runtime example
 
-- Provider-independent AI model gateway
-- Shared knowledge base for bot documentation and repository learning
-- Per-bot capability registry
-- Ticket support and staff assistant adapters
-- Usage limits, retention policies, and audit events
+```js
+const { createJesterAI } = require("jester-ai-core");
+const jester = createJesterAI({
+  limits: { maxDelegations: 4, maxDepth: 2 },
+  memoryAdapter: myMemoryAdapter,
+  knowledgeAdapter: myKnowledgeAdapter
+});
+console.log(jester.getStatus());
+const answer = await jester.manager.run({
+  input: "Review the JESTER Activity bot's bump workflow",
+  context: { bot: "activity" },
+  kind: "reasoning"
+});
+console.log(answer.response);
+```
 
-Do not put bot tokens, database credentials, private member data, or `.env` files into the knowledge base.
+The runtime factory wires the model router, specialist registry, model-backed handlers, bounded orchestrator, executive manager, and optional memory/knowledge adapters. The host application must supply trusted storage, retrieval, and any external tools. This core still does not connect to Discord events or execute external actions.
