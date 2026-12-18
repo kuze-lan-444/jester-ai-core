@@ -18,9 +18,9 @@ The registry describes specialists; handlers are explicitly injected by the host
 
 ## Provider environment
 
-- Gemini: GEMINI_API_KEY, GEMINI_MODEL
-- Groq: GROQ_API_KEY, GROQ_MODEL
-- Ollama Cloud: OLLAMA_API_KEY, OLLAMA_MODEL. If OLLAMA_BASE_URL is omitted while a key is present, the core uses https://ollama.com/v1.
+- Gemini: GEMINI_API_KEY; GEMINI_MODEL is optional and defaults to `gemini-3.8-flash`
+- Groq: GROQ_API_KEY; GROQ_MODEL is optional and defaults to `openai/gpt-oss-120b`
+- Ollama Cloud: OLLAMA_API_KEY; OLLAMA_MODEL is optional and defaults to `deepseek-v4.1-flash`. If OLLAMA_BASE_URL is omitted while a key is present, the core uses https://ollama.com/v1.
 - Local Ollama: OLLAMA_BASE_URL, OLLAMA_MODEL; OLLAMA_API_KEY is not required.
 
 Ollama Cloud example:
