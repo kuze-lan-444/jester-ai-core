@@ -20,9 +20,15 @@ The registry describes specialists; handlers are explicitly injected by the host
 
 - Gemini: GEMINI_API_KEY, GEMINI_MODEL
 - Groq: GROQ_API_KEY, GROQ_MODEL
-- Ollama: OLLAMA_BASE_URL, OLLAMA_MODEL; OLLAMA_API_KEY is optional for local instances.
+- Ollama Cloud: OLLAMA_API_KEY, OLLAMA_MODEL. If OLLAMA_BASE_URL is omitted while a key is present, the core uses https://ollama.com/v1.
+- Local Ollama: OLLAMA_BASE_URL, OLLAMA_MODEL; OLLAMA_API_KEY is not required.
 
-Ollama example base URL: http://127.0.0.1:11434/v1.
+Ollama Cloud example:
+- OLLAMA_API_KEY=<your Ollama API key>
+- OLLAMA_MODEL=deepseek-v4.1-flash
+- OLLAMA_BASE_URL may be omitted (defaults to https://ollama.com/v1)
+
+Local Ollama example base URL: http://127.0.0.1:11434/v1. A Render service cannot reach Ollama running on a developer's computer through localhost; use Ollama Cloud or a secured, reachable private gateway.
 
 Provider availability is configuration-based; actual model access, free-tier quotas, and model identifiers depend on the provider account and must be verified at runtime.
 
