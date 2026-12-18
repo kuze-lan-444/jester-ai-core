@@ -4,7 +4,7 @@ This is a separate Render Web Service. It must not replace the existing JESTER M
 
 ## A. Create the dashboard service
 
-In Render, create a new Web Service from `kuze-lan-444/jester-ai-core`:
+The Premium panel is a JESTER Moderation product feature, but its web UI/API runs as a separate Render Web Service for isolation. The bot opens it through `/ai-panel`. Create the dashboard service from `kuze-lan-444/jester-ai-core`:
 
 - Root Directory: `dashboard`
 - Build Command: `npm install`
@@ -64,6 +64,7 @@ Keep each service's existing database and Discord token variables unchanged. Add
 ## F. Deploy order and verification
 
 1. Deploy the dashboard after all dashboard variables and OAuth redirect are configured.
+1. Add `JESTER_AI_PANEL_URL` to the JESTER Moderation Render service using the dashboard's public HTTPS URL, then redeploy Moderation so `/ai-panel` opens the panel.
 2. Confirm `https://YOUR-DASHBOARD-URL/health` returns `ok: true` and database `connected`.
 3. Add the two control variables to each bot service and redeploy each bot.
 4. Log in to the dashboard using the owner Discord account.
@@ -73,7 +74,10 @@ Keep each service's existing database and Discord token variables unchanged. Add
 
 ## Safety boundaries
 
-- The dashboard is owner-only and uses Discord OAuth plus a server-side session.
+- The Owner Control Center is restricted to `DASHBOARD_OWNER_DISCORD_ID`.
+- The Premium panel lists only Discord servers where the signed-in user is the owner or has Manage Server/Administrator permission, and every guild-data API rechecks that permission.
+- Guild APIs additionally require an active `dashboard_guild_entitlements` record; no entitlement means no server AI data is returned.
 - Bot-to-dashboard requests use independent per-service bearer tokens.
+- Until billing/webhook synchronization is implemented, the owner grants or revokes Premium access from the Owner Control Center's Premium access section. This is an entitlement gate, not a live PayTR integration.
 - The dashboard cannot issue arbitrary Discord commands, access bot tokens, or stop bot processes.
 - Existing game, activity, moderation, and primary database connections remain separate.
