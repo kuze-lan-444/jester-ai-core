@@ -12,17 +12,17 @@ const DEFAULT_ROUTES = Object.freeze({
 });
 
 function selectProviderOrder(task = {}, env = process.env) {
-  const requested = Array.isArray(task.providerPreference) ? task.providerPreference : null;
-  const candidates = requested || DEFAULT_ROUTES[task.kind] || DEFAULT_ROUTES.reasoning;
+  // Privacy policy is authoritative: caller preferences can never route private data to cloud providers.
+  const candidates = ["private", "local"].includes(task.kind)
+    ? ["ollama"]
+    : (Array.isArray(task.providerPreference) ? task.providerPreference : (DEFAULT_ROUTES[task.kind] || DEFAULT_ROUTES.reasoning));
   const configured = new Set(listConfiguredProviders(env));
   return candidates.filter(name => configured.has(name));
 }
 
 function createModelRouter({ env = process.env, complete = completeWithProvider } = {}) {
   return {
-    getAvailableProviders() {
-      return listConfiguredProviders(env);
-    },
+    getAvailableProviders() { return listConfiguredProviders(env); },
     async complete(task, options = {}) {
       const order = selectProviderOrder(task, env);
       if (!order.length) {
@@ -32,11 +32,8 @@ function createModelRouter({ env = process.env, complete = completeWithProvider 
       }
       const failures = [];
       for (const provider of order) {
-        try {
-          return await complete(provider, { ...options, env });
-        } catch (error) {
-          failures.push({ provider, code: error.code || "provider_error" });
-        }
+        try { return await complete(provider, { ...options, env }); }
+        catch (error) { failures.push({ provider, code: error.code || "provider_error" }); }
       }
       const error = new Error("Uygun AI sağlayıcılarının tamamı başarısız oldu.");
       error.code = "all_providers_failed";
