@@ -13,7 +13,7 @@ function createTaskOrchestrator({ registry, handlers = {}, limits = DEFAULT_LIMI
     if (!task || typeof task !== "object" || typeof task.capability !== "string") throw new TypeError("Görev capability alanı içeren bir nesne olmalı.");
     const candidates = registry.findByCapability(task.capability);
     const agent = task.agentId ? registry.get(task.agentId) : candidates[0];
-    if (!agent || !agent.capabilities.includes(task.capability)) {
+    if (!agent || !agent.capabilities.includes(task.capability) || (registry.isEnabled && !registry.isEnabled(agent.id))) {
       const error = new Error("Bu görev için uygun uzman ajan bulunamadı."); error.code = "agent_not_found"; throw error;
     }
     const handler = handlers[agent.id];
