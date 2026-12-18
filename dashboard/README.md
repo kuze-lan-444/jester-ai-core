@@ -2,7 +2,7 @@
 
 Owner-only central control plane for the JESTER ecosystem.
 
-## 1. Render service
+For the exact step-by-step setup, use [DEPLOYMENT.md](./DEPLOYMENT.md).\n\n## 1. Render service
 
 Create a **new Web Service** from repository `kuze-lan-444/jester-ai-core`. Do not change the existing Moderation service.
 
@@ -54,7 +54,7 @@ The central heartbeat/config protocol is implemented. The Moderation, Game, and 
 - Guild settings currently use the existing Moderation AI schema. Other bots need their own bot-scoped settings and runtime adapters.
 - Provider routes are applied by the Moderation AI answer service. Game and Activity are not yet AI-enabled product experiences.
 
-Merge only after both CI jobs pass. A live deployment still requires the owner's Discord OAuth and Render environment setup. Do not expose the AI database directly to the browser.
+The code has been merged after the Core and Dashboard CI jobs passed. A live deployment still requires the owner's Discord OAuth and Render environment setup. Do not expose the AI database directly to the browser.
 
 ## Bot runtime connection
 
