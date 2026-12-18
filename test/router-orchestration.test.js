@@ -11,7 +11,7 @@ test("private tasks are routed only to local Ollama", () => {
   assert.deepEqual(selectProviderOrder({ kind: "private" }, env), ["ollama"]);
 });
 
-test("router falls back to next configured provider", async () => {
+test("private tasks cannot be redirected to cloud providers by preference", () => {\n  const env = { OLLAMA_BASE_URL: "http://127.0.0.1:11434/v1", OLLAMA_MODEL: "local", GROQ_API_KEY: "x", GROQ_MODEL: "fast" };\n  assert.deepEqual(selectProviderOrder({ kind: "private", providerPreference: ["groq"] }, env), ["ollama"]);\n});\n\ntest("router falls back to next configured provider", async () => {
   const env = { GROQ_API_KEY: "x", GROQ_MODEL: "fast", GEMINI_API_KEY: "y", GEMINI_MODEL: "flash" };
   const calls = [];
   const router = createModelRouter({ env, complete: async provider => {
