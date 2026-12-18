@@ -6,17 +6,20 @@ const PROVIDERS = Object.freeze({
   gemini: {
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
     apiKeyEnv: "GEMINI_API_KEY",
-    modelEnv: "GEMINI_MODEL"
+    modelEnv: "GEMINI_MODEL",
+    defaultModel: "gemini-3.8-flash"
   },
   groq: {
     baseUrl: "https://api.groq.com/openai/v1",
     apiKeyEnv: "GROQ_API_KEY",
-    modelEnv: "GROQ_MODEL"
+    modelEnv: "GROQ_MODEL",
+    defaultModel: "openai/gpt-oss-120b"
   },
   ollama: {
     baseUrlEnv: "OLLAMA_BASE_URL",
     apiKeyEnv: "OLLAMA_API_KEY",
     modelEnv: "OLLAMA_MODEL",
+    defaultModel: "deepseek-v4.1-flash",
     optionalApiKey: true
   }
 });
@@ -30,7 +33,7 @@ function getProviderConfig(name, env = process.env) {
   // A key with no explicit URL means Ollama Cloud. Local Ollama still requires its own URL.
   let baseUrl = configuredBaseUrl || (name === "ollama" && apiKey ? OLLAMA_CLOUD_BASE_URL : "");
   while (baseUrl.endsWith("/")) baseUrl = baseUrl.slice(0, -1);
-  const model = (env[definition.modelEnv] || "").trim();
+  const model = (env[definition.modelEnv] || definition.defaultModel || "").trim();
 
   if (!baseUrl || !model || (!apiKey && !definition.optionalApiKey)) {
     return { configured: false, reason: "missing_configuration", provider: name };
