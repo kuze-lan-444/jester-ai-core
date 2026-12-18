@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 test("owner dashboard refuses to start without required secrets", () => {
-  const required = ["DASHBOARD_SESSION_SECRET", "DASHBOARD_OWNER_DISCORD_ID", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "DISCORD_REDIRECT_URI", "AI_DATABASE_URL"];
+  const required = ["DASHBOARD_SESSION_SECRET", "DASHBOARD_OWNER_DISCORD_ID", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "DISCORD_REDIRECT_URI", "AI_DATABASE_URL", "DASHBOARD_BOT_TOKENS"];
   assert.equal(required.length, 7);
   assert.ok(required.includes("DASHBOARD_OWNER_DISCORD_ID") && required.includes("DASHBOARD_BOT_TOKENS"));
 });
