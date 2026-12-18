@@ -2,46 +2,55 @@
 
 Owner-only central control plane for the JESTER ecosystem.
 
-## Deployment target
+## 1. Render service
 
-Deploy this directory as a separate Render Web Service from `kuze-lan-444/jester-ai-core` with **Root Directory** `dashboard`, build command `npm install`, and start command `npm start`.
+Create a **new Web Service** from repository `kuze-lan-444/jester-ai-core`. Do not change the existing Moderation service.
 
-## Required environment
+- Root Directory: `dashboard`
+- Runtime: Node
+- Build Command: `npm install`
+- Start Command: `npm start`
+- Health Check Path: `/health`
 
-- `PORT` (provided by Render)
+## 2. Environment variables
+
+Set these on the new dashboard service:
+
 - `NODE_ENV=production`
-- `DASHBOARD_SESSION_SECRET` (long random secret)
-- `DASHBOARD_OWNER_DISCORD_ID` (your Discord user ID; never a username)
-- `DISCORD_CLIENT_ID`
-- `DISCORD_CLIENT_SECRET`
-- `DISCORD_REDIRECT_URI` (exact callback URL configured in the Discord Developer Portal)
-- `AI_DATABASE_URL` (the dedicated JESTER AI PostgreSQL connection string)
-- `GEMINI_API_KEY`, `GROQ_API_KEY`, `OLLAMA_API_KEY` (copy the same provider secrets from the Moderation Render service into this dashboard service if you want live provider tests; keys are never exposed to the browser)
-- Optional `GEMINI_MODEL`, `GROQ_MODEL`, `OLLAMA_MODEL`, `OLLAMA_BASE_URL`, `AI_DATABASE_SSL`
+- `DASHBOARD_SESSION_SECRET`: long random secret (at least 32 random bytes)
+- `DASHBOARD_OWNER_DISCORD_ID`: your numeric Discord user ID
+- `DISCORD_CLIENT_ID`: Discord application client ID
+- `DISCORD_CLIENT_SECRET`: Discord OAuth client secret
+- `DISCORD_REDIRECT_URI`: `https://YOUR-DASHBOARD-DOMAIN/auth/discord/callback`
+- `AI_DATABASE_URL`: the dedicated JESTER AI PostgreSQL connection string
+- `GEMINI_API_KEY`, `GROQ_API_KEY`, `OLLAMA_API_KEY`: provider keys, copied into this service only if you want dashboard live connectivity tests
+- Optional model overrides: `GEMINI_MODEL`, `GROQ_MODEL`, `OLLAMA_MODEL`, `OLLAMA_BASE_URL`, `AI_DATABASE_SSL`
 
-Provider keys should remain configured on the AI runtime service, not copied into browser code. The dashboard only reports whether providers are configured; it never returns secret values.
+Do not paste secrets into chat, GitHub source files, or browser settings. Keep the same provider keys on the AI runtime service as well. Dashboard provider tests use the keys configured on the dashboard service; they are not read from another Render service.
 
-## Security requirements
+## 3. Discord OAuth setup
 
-- Discord OAuth2 identity is checked against the single owner ID on every authenticated request.
-- Session cookies are HttpOnly, Secure in production, and SameSite=Lax.
-- OAuth state is verified.
-- No API key, database URL, or bot token is ever returned by an API route.
-- Destructive actions must be implemented as explicit owner-confirmed operations and audited.
+In Discord Developer Portal, open the application used for JESTER and add the exact callback URL from `DISCORD_REDIRECT_URI` to OAuth2 Redirects. The requested scope is only `identify`. No bot permissions or guild access are requested for dashboard login.
 
-## Current status
+## 4. Current capabilities
 
-This directory is the dashboard service boundary. It is intentionally deployed separately from Discord bot processes. Do not expose the AI database directly to the browser.
-
-
-## Dashboard capabilities in this branch
-
-- Owner-only Discord OAuth login
-- Usage, guild, knowledge, and audit overview
-- Built-in agent enable/disable controls (dashboard registry only; this does not hot-reload already-running bot processes)
-- JESTER bot inventory and enable/disable metadata (not process control or live heartbeat until each bot reports in)
+- Single-owner Discord OAuth login and PostgreSQL-backed sessions
+- Usage, guild, approved knowledge, and audit overview
+- Built-in agent registry enable/disable metadata
+- JESTER bot inventory metadata
+- Moderation guild AI settings and monthly message quota controls
 - Pending knowledge approval/rejection
-- Provider connectivity test using provider keys configured on this dashboard service
-- CSRF token required for state-changing API calls
+- Live provider test requests (requires provider keys on this dashboard service)
+- CSRF protection for state-changing requests
+- Helmet security headers and rate limiting
 
-The dashboard's agent and bot switches currently manage central registry metadata. Runtime enforcement and bot heartbeat clients must be added to each connected bot before those switches can control deployed processes.
+## 5. Integration boundaries (important)
+
+This is the central dashboard foundation, not yet the completed ecosystem runtime control plane.
+
+- Agent enable/disable currently changes the central registry record; it does not hot-reload the in-memory registry inside already-running bot processes.
+- Bot inventory enable/disable currently changes dashboard metadata only. Each bot still needs a heartbeat/config client and an authenticated service token before it can report health or receive central config.
+- Guild settings currently use the existing Moderation AI schema. Other bots need their own bot-scoped settings and runtime adapters.
+- Provider tests prove that a configured provider can answer a tiny test request; they do not prove every bot is routed through that provider.
+
+Do not merge this PR into `main` or deploy until CI is green and the owner has completed the OAuth and Render environment setup. Do not expose the AI database directly to the browser.
