@@ -14,6 +14,8 @@ const { BUILT_IN_AGENTS } = require("../src/agents/registry");
 const { isAuthorizedBot, readBotTokens } = require("./bot-auth");
 const { canManageGuild, isEntitlementActive } = require("./guild-access");
 const { requestedPanel, loginDestination } = require("./panel-navigation");
+const { loadPremiumData, savePremiumSettings, settingsError } = require("./premium-guild-data");
+const { createDiscordGuildLookup } = require("./discord-guild-lookup");
 
 const app = express();
 const isProduction = process.env.NODE_ENV === "production";
@@ -127,23 +129,24 @@ function requireOwner(req, res, next) {
   next();
 }
 
-async function fetchDiscordGuilds(req) {
-  const response = await fetch("https://discord.com/api/users/@me/guilds", {
-    headers: { Authorization: `Bearer ${req.session.discordAccessToken}` }
-  });
-  if (!response.ok) {
-    const error = new Error("discord_guilds_unavailable");
-    error.status = response.status === 401 ? 401 : 502;
-    throw error;
+const fetchDiscordGuilds = createDiscordGuildLookup();
+
+function guildLookupError(res, error, fallback) {
+  if (error.status === 401) return res.status(401).json({ error: "discord_session_expired" });
+  if (error.status === 429) {
+    const seconds = error.retryAfter || 3;
+    res.set("Retry-After", String(seconds));
+    return res.status(429).json({ error: "discord_rate_limited", retryAfter: seconds });
   }
-  return response.json();
+  console.error("[JESTER CONTROL] Guild authorization failed:", error.message, "HTTP", error.status || "network");
+  return res.status(502).json({ error: fallback });
 }
 
 async function requirePremiumGuild(req, res, next) {
   try {
     const guildId = String(req.params.guildId || "");
     if (!/^[0-9]{17,20}$/.test(guildId)) return res.status(400).json({ error: "invalid_guild_id" });
-    const guilds = await fetchDiscordGuilds(req);
+    const guilds = await fetchDiscordGuilds(req, {fresh: !["GET", "HEAD"].includes(req.method)});
     const guild = guilds.find(item => item.id === guildId);
     if (!guild) return res.status(403).json({ error: "guild_access_denied" });
     if (!canManageGuild(guild)) return res.status(403).json({ error: "guild_manage_permission_required" });
@@ -157,9 +160,7 @@ async function requirePremiumGuild(req, res, next) {
     req.guildEntitlement = entitlement.rows[0];
     next();
   } catch (error) {
-    if (error.status === 401) return res.status(401).json({ error: "discord_session_expired" });
-    console.error("[JESTER CONTROL] Guild authorization failed:", error.message);
-    res.status(502).json({ error: "guild_authorization_unavailable" });
+    return guildLookupError(res, error, "guild_authorization_unavailable");
   }
 }
 
@@ -307,23 +308,23 @@ app.get("/api/premium/guilds", requireAuthenticated, async (req, res) => {
       return { id: guild.id, name: String(guild.name || "Discord server").slice(0, 100), icon: guild.icon || null, premium: active, tier: active ? entitlement.tier : null };
     }) });
   } catch (error) {
-    if (error.status === 401) return res.status(401).json({ error: "discord_session_expired" });
-    console.error("[JESTER CONTROL] Premium guild list failed:", error.message);
-    res.status(502).json({ error: "guild_list_unavailable" });
+    return guildLookupError(res, error, "guild_list_unavailable");
   }
 });
 
 app.get("/api/premium/guilds/:guildId", requireAuthenticated, requirePremiumGuild, async (req, res) => {
-  await pool.query("INSERT INTO ai_guild_settings (guild_id) VALUES ($1) ON CONFLICT (guild_id) DO NOTHING", [req.guildId]);
-  const [settings, usage, knowledge] = await Promise.all([
-    pool.query("SELECT guild_id,enabled,ticket_enabled,staff_assistant_enabled,language,monthly_message_limit,monthly_action_limit,retention_days,updated_at FROM ai_guild_settings WHERE guild_id=$1", [req.guildId]),
-    pool.query("SELECT COUNT(*) FILTER (WHERE usage_type='message')::int AS messages, COALESCE(SUM(input_tokens+output_tokens),0)::bigint AS tokens FROM ai_usage WHERE guild_id=$1 AND created_at>=date_trunc('month',NOW())", [req.guildId]),
-    pool.query("SELECT COUNT(*) FILTER (WHERE status='approved')::int AS approved, COUNT(*) FILTER (WHERE status='pending')::int AS pending FROM ai_knowledge_documents WHERE scope_type='guild' AND scope_id=$1", [req.guildId])
-  ]);
-  res.json({ guild: { id: req.guildId, name: req.guildName, tier: req.guildEntitlement.tier }, settings: settings.rows[0], usage: usage.rows[0], knowledge: knowledge.rows[0] });
+  try {
+    const data = await loadPremiumData(pool, req.guildId, (part, error) => {
+      console.warn("[JESTER CONTROL] Premium metrics:", part, error.code || error.name);
+    });
+    res.json({ guild: { id: req.guildId, name: req.guildName, tier: req.guildEntitlement.tier }, ...data });
+  } catch (error) {
+    console.error("[JESTER CONTROL] Premium settings load failed:", req.guildId, error.code || error.name, error.message);
+    res.status(503).json({ error: settingsError(error) });
+  }
 });
 
-app.patch("/api/premium/guilds/:guildId/settings", requireAuthenticated, requirePremiumGuild, async (req, res) => {
+app.patch("/api/premium/guilds/:guildId/settings", requireAuthenticated, requireCsrf, requirePremiumGuild, async (req, res) => {
   const allowed = ["enabled", "ticket_enabled", "staff_assistant_enabled", "language"];
   const fields = Object.keys(req.body || {});
   if (!fields.length || fields.some(key => !allowed.includes(key))) return res.status(400).json({ error: "invalid_fields" });
@@ -332,11 +333,13 @@ app.patch("/api/premium/guilds/:guildId/settings", requireAuthenticated, require
     if (["enabled", "ticket_enabled", "staff_assistant_enabled"].includes(key) && typeof value !== "boolean") return res.status(400).json({ error: "invalid_boolean" });
     if (key === "language" && !["auto", "tr", "en"].includes(value)) return res.status(400).json({ error: "invalid_language" });
   }
-  const values = [req.guildId];
-  const assignments = fields.map((key, index) => { values.push(req.body[key]); return key + "=$" + (index + 2); });
-  const result = await pool.query("UPDATE ai_guild_settings SET " + assignments.join(",") + ",updated_at=NOW() WHERE guild_id=$1 RETURNING guild_id,enabled,ticket_enabled,staff_assistant_enabled,language,updated_at", values);
-  await pool.query("INSERT INTO ai_action_audit(guild_id,actor_id,action,authorized,reason) VALUES($1,$2,'premium.guild.settings.update',TRUE,$3)", [req.guildId, req.session.user.id, fields.join(",")]);
-  res.json({ settings: result.rows[0] });
+  try {
+    const settings = await savePremiumSettings(pool, req.guildId, req.session.user.id, req.body);
+    res.json({ settings });
+  } catch (error) {
+    console.error("[JESTER CONTROL] Premium settings save failed:", req.guildId, error.code || error.name, error.message);
+    res.status(503).json({ error: settingsError(error) });
+  }
 });
 
 app.get("/api/premium/guilds/:guildId/knowledge", requireAuthenticated, requirePremiumGuild, async (req, res) => {
@@ -344,7 +347,7 @@ app.get("/api/premium/guilds/:guildId/knowledge", requireAuthenticated, requireP
   res.json({ documents: result.rows });
 });
 
-app.post("/api/premium/guilds/:guildId/knowledge", requireAuthenticated, requirePremiumGuild, async (req, res) => {
+app.post("/api/premium/guilds/:guildId/knowledge", requireAuthenticated, requireCsrf, requirePremiumGuild, async (req, res) => {
   const title = String(req.body?.title || "").trim().slice(0, 120);
   const content = String(req.body?.content || "").trim().slice(0, 12000);
   if (!title || content.length < 20) return res.status(400).json({ error: "invalid_knowledge_document" });
@@ -362,7 +365,7 @@ app.get("/api/entitlements", requireOwner, async (_req, res) => {
   res.json({ entitlements: result.rows });
 });
 
-app.put("/api/entitlements/:guildId", requireOwner, async (req, res) => {
+app.put("/api/entitlements/:guildId", requireOwner, requireCsrf, async (req, res) => {
   const guildId = String(req.params.guildId || "");
   const { tier, active, validUntil } = req.body || {};
   if (!/^[0-9]{17,20}$/.test(guildId) || !["premium", "premium_plus"].includes(tier) || typeof active !== "boolean") return res.status(400).json({ error: "invalid_entitlement" });
