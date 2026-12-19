@@ -16,7 +16,6 @@ function show(id,visible){$(id).classList.toggle("hidden",!visible);}
 async function boot(){
   const me=await api("/api/me");
   if(!me.authenticated){show("login",true);return;}
-  if(me.isOwner){location.replace("/");return;}
   csrfToken=me.csrfToken;
   $("account").textContent=me.user.username;
   show("logout",true);
