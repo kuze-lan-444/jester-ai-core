@@ -19,6 +19,7 @@ async function boot(){
   csrfToken=me.csrfToken;
   $("account").textContent=me.user.username;
   show("logout",true);
+  show("owner-console",me.isOwner===true);
   show("premium-app",true);
   $("logout").addEventListener("click",async()=>{await api("/auth/logout",{method:"POST"});location.reload();});
   await loadGuilds();

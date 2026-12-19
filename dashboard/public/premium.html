@@ -12,12 +12,12 @@
   <main class="premium-shell">
     <header class="premium-header">
       <div class="brand"><span class="brand-mark">J</span><div><b>JESTER</b><small>MODERATION · PREMIUM AI</small></div></div>
-      <div class="account"><span id="account"></span><button id="logout" class="secondary hidden">Çıkış</button></div>
+      <div class="account"><span id="account"></span><a id="owner-console" class="secondary hidden" href="/">Kontrol Merkezi</a><button id="logout" class="secondary hidden">Çıkış</button></div>
     </header>
     <section id="login" class="login hidden">
       <div class="login-mark">J</div><h2>JESTER Premium AI</h2>
       <p>Discord hesabınla giriş yap ve yönetme yetkin olan sunucuları görüntüle.</p>
-      <a class="primary" href="/auth/discord">Discord ile giriş yap</a>
+      <a class="primary" href="/auth/discord?panel=premium">Discord ile giriş yap</a>
     </section>
     <section id="premium-app" class="hidden">
       <div class="premium-intro"><p class="eyebrow">SERVER CONTROL / PREMIUM</p><h1>AI Yönetim Paneli</h1><p class="muted">Yalnızca Discord'da yönetme yetkin olan ve Premium erişimi bulunan sunucuların ayarlarını değiştirebilirsin.</p></div>
@@ -59,6 +59,6 @@
     </section>
     <footer>JESTER AI · Moderation Premium <span>Server-scoped access</span></footer>
   </main>
-  <script src="/premium.js?v=owner-premium-access-1" defer></script>
+  <script src="/premium.js?v=panel-navigation-2" defer></script>
 </body>
 </html>

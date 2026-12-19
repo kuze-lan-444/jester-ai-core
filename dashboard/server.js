@@ -13,6 +13,7 @@ const { completeWithProvider } = require("../src/providers/model-gateway");
 const { BUILT_IN_AGENTS } = require("../src/agents/registry");
 const { isAuthorizedBot, readBotTokens } = require("./bot-auth");
 const { canManageGuild, isEntitlementActive } = require("./guild-access");
+const { requestedPanel, loginDestination } = require("./panel-navigation");
 
 const app = express();
 const isProduction = process.env.NODE_ENV === "production";
@@ -183,6 +184,7 @@ app.get("/health", async (_req, res) => {
 app.get("/auth/discord", (req, res) => {
   const state = crypto.randomBytes(32).toString("hex");
   req.session.oauthState = state;
+  req.session.oauthPanel = requestedPanel(req.query.panel);
   const url = new URL("https://discord.com/oauth2/authorize");
   url.searchParams.set("client_id", process.env.DISCORD_CLIENT_ID);
   url.searchParams.set("redirect_uri", process.env.DISCORD_REDIRECT_URI);
@@ -197,6 +199,8 @@ app.get("/auth/discord/callback", async (req, res) => {
   if (error || !code || !state || !req.session.oauthState || state !== req.session.oauthState) {
     return res.status(400).send("Discord login could not be verified. Please try again.");
   }
+  const panel = requestedPanel(req.session.oauthPanel);
+  delete req.session.oauthPanel;
   delete req.session.oauthState;
 
   try {
@@ -230,7 +234,7 @@ app.get("/auth/discord/callback", async (req, res) => {
       req.session.user = { id: user.id, username: user.username, avatar: user.avatar || null };
       req.session.discordAccessToken = token.access_token;
       req.session.isOwner = user.id === process.env.DASHBOARD_OWNER_DISCORD_ID;
-      req.session.save(() => res.redirect(req.session.isOwner ? "/" : "/premium"));
+      req.session.save(() => res.redirect(loginDestination(panel, req.session.isOwner)));
     });
   } catch (err) {
     console.error("[JESTER CONTROL] Discord OAuth failed:", err.message);
