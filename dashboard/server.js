@@ -97,6 +97,7 @@ async function ensureDashboardSchema() {
     );
   `);
   await pool.query("ALTER TABLE dashboard_bots ADD COLUMN IF NOT EXISTS ai_enabled BOOLEAN NOT NULL DEFAULT TRUE");
+  await pool.query("ALTER TABLE IF EXISTS ai_guild_settings ADD COLUMN IF NOT EXISTS guardian_enabled BOOLEAN NOT NULL DEFAULT FALSE, ADD COLUMN IF NOT EXISTS guardian_auto_timeout BOOLEAN NOT NULL DEFAULT FALSE");
   for (const agent of BUILT_IN_AGENTS) {
     await pool.query(
       `INSERT INTO dashboard_agent_settings (agent_id, description, capabilities)
