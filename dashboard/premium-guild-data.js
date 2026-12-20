@@ -1,6 +1,6 @@
 "use strict";
 
-const SETTINGS_COLUMNS = "guild_id,enabled,ticket_enabled,staff_assistant_enabled,language,updated_at";
+const SETTINGS_COLUMNS = "guild_id,enabled,ticket_enabled,staff_assistant_enabled,guardian_enabled,guardian_auto_timeout,language,updated_at";
 async function loadSettings(pool, guildId) {
   const read = () => pool.query("SELECT " + SETTINGS_COLUMNS + " FROM ai_guild_settings WHERE guild_id=$1", [guildId]);
   let result = await read();

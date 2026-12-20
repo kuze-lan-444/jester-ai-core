@@ -44,6 +44,9 @@
           <label class="setting"><span><b>Ticket AI</b><small>Destek ticket'larında AI asistanı.</small></span><input id="setting-ticket" type="checkbox"></label>
           <label class="setting"><span><b>Yetkili asistanı</b><small>Yetkili ekibinin AI yardımcısı.</small></span><input id="setting-staff" type="checkbox"></label>
           <label class="setting"><span><b>Yanıt dili</b><small>AI yanıtlarının dili.</small></span><select id="setting-language"><option value="auto">Otomatik</option><option value="tr">Türkçe</option><option value="en">English</option></select></label>
+          <div class="section-head"><div><h2>JESTER Guardian</h2><p class="muted">Güvenlik olaylarını izle. Otomatik müdahale isteğe bağlıdır.</p></div></div>
+          <label class="setting"><span><b>Guardian güvenlik takibi</b><small>Spam, üye giriş dalgaları ve şüpheli yönetim işlemleri. Raporlar ceza log kanalına gider.</small></span><input id="setting-guardian" type="checkbox"></label>
+          <label class="setting"><span><b>Otomatik spam müdahalesi</b><small>Tekrarlanan yoğun spam için 60 saniye timeout. Guardian açık olmalıdır.</small></span><input id="setting-guardian-timeout" type="checkbox"></label>
           <button id="save-settings" class="primary">Ayarları kaydet</button><small id="settings-message" class="muted"></small>
         </section>
         <div class="section-head"><div><h2>AI bilgi merkezi</h2><p class="muted">Sunucuna özel kuralları ve bilgileri ekle. Eklenen belgeler onaylanana kadar AI tarafından kullanılmaz.</p></div></div>
@@ -60,6 +63,6 @@
     </section>
     <footer>JESTER AI · Moderation Premium <span>Server-scoped access</span></footer>
   </main>
-  <script src="/premium.js?v=guild-auth-retry-3" defer></script>
+  <script src="/premium.js?v=guardian-1" defer></script>
 </body>
 </html>

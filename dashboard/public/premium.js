@@ -72,6 +72,8 @@ async function loadGuild(id){
     $("setting-enabled").checked=d.settings.enabled;
     $("setting-ticket").checked=d.settings.ticket_enabled;
     $("setting-staff").checked=d.settings.staff_assistant_enabled;
+    $("setting-guardian").checked=d.settings.guardian_enabled===true;
+    $("setting-guardian-timeout").checked=d.settings.guardian_auto_timeout===true;
     $("setting-language").value=d.settings.language||"auto";
     $("settings-message").textContent="";
     show("guild-dashboard",true);
@@ -91,7 +93,7 @@ $("retry-guild").addEventListener("click",async()=>{
 });
 $("save-settings").addEventListener("click",async()=>{
   const button=$("save-settings"),id=selectedGuild;if(!id)return;button.disabled=true;
-  const body={enabled:$("setting-enabled").checked,ticket_enabled:$("setting-ticket").checked,staff_assistant_enabled:$("setting-staff").checked,language:$("setting-language").value};
+  const body={enabled:$("setting-enabled").checked,ticket_enabled:$("setting-ticket").checked,staff_assistant_enabled:$("setting-staff").checked,guardian_enabled:$("setting-guardian").checked,guardian_auto_timeout:$("setting-guardian-timeout").checked,language:$("setting-language").value};
   try{await api("/api/premium/guilds/"+encodeURIComponent(id)+"/settings",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});if(selectedGuild===id)$("settings-message").textContent="Ayarlar kaydedildi.";}
   catch(error){if(selectedGuild===id)$("settings-message").textContent="Kaydedilemedi: "+errorMessage(error)[1];}
   finally{button.disabled=false;}

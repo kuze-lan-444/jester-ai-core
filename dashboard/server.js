@@ -325,12 +325,12 @@ app.get("/api/premium/guilds/:guildId", requireAuthenticated, requirePremiumGuil
 });
 
 app.patch("/api/premium/guilds/:guildId/settings", requireAuthenticated, requireCsrf, requirePremiumGuild, async (req, res) => {
-  const allowed = ["enabled", "ticket_enabled", "staff_assistant_enabled", "language"];
+  const allowed = ["enabled", "ticket_enabled", "staff_assistant_enabled", "guardian_enabled", "guardian_auto_timeout", "language"];
   const fields = Object.keys(req.body || {});
   if (!fields.length || fields.some(key => !allowed.includes(key))) return res.status(400).json({ error: "invalid_fields" });
   for (const key of fields) {
     const value = req.body[key];
-    if (["enabled", "ticket_enabled", "staff_assistant_enabled"].includes(key) && typeof value !== "boolean") return res.status(400).json({ error: "invalid_boolean" });
+    if (["enabled", "ticket_enabled", "staff_assistant_enabled", "guardian_enabled", "guardian_auto_timeout"].includes(key) && typeof value !== "boolean") return res.status(400).json({ error: "invalid_boolean" });
     if (key === "language" && !["auto", "tr", "en"].includes(value)) return res.status(400).json({ error: "invalid_language" });
   }
   try {
