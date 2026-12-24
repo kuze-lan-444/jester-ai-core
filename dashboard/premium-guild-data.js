@@ -27,7 +27,7 @@ async function loadPremiumData(pool, guildId, onMetricsError = () => {}) {
       SELECT item->>'provider' AS provider,item->>'model' AS model,
         SUM(COALESCE((item->>'input')::bigint,input_tokens)) AS input,
         SUM(COALESCE((item->>'output')::bigint,output_tokens)) AS output
-      FROM monthly LEFT JOIN LATERAL jsonb_array_elements(details) AS item ON true
+      FROM monthly LEFT JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(details)='array' THEN details ELSE '[]'::jsonb END) AS item ON true
       GROUP BY 1,2
     )
     SELECT COUNT(*) FILTER (WHERE usage_type='message')::int AS messages,
