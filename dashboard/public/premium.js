@@ -11,6 +11,23 @@ async function api(url,options={}){
   return data;
 }
 function escapeHtml(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function renderTokens(usage){
+  const split=(row)=>number(row.input)+" giriş · "+number(row.output)+" çıkış";
+  $("usage-split").textContent=usage?split(usage):"";
+  const list=$("usage-models");
+  list.replaceChildren();
+  if(!usage?.models?.length){
+    list.textContent=usage?"Bu ay model bazında token kaydı yok.":"Kullanım bilgisi alınamadı.";
+    return;
+  }
+  for(const row of usage.models){
+    const line=document.createElement("p");
+    const label=document.createElement("strong");
+    label.textContent=[row.provider,row.model||"Model bilinmiyor"].filter(Boolean).join(" / ");
+    line.append(label," · "+split(row)+" · "+number(Number(row.input)+Number(row.output))+" toplam");
+    list.append(line);
+  }
+}
 function number(value){return value==null?"—":new Intl.NumberFormat("tr-TR").format(Number(value));}
 function errorMessage(error){
   switch(error.message){
@@ -66,6 +83,7 @@ async function loadGuild(id){
     if(selectedGuild!==id)return;
     $("guild-badge").textContent=d.guild.tier==="premium_plus"?"PREMIUM PLUS":"PREMIUM";
     $("usage-messages").textContent=number(d.usage?.messages);
+    renderTokens(d.usage);
     $("usage-tokens").textContent=number(d.usage?.tokens);
     $("knowledge-approved").textContent=number(d.knowledge?.approved);
     $("knowledge-pending").textContent=number(d.knowledge?.pending);
