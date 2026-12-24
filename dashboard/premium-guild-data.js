@@ -20,7 +20,22 @@ async function loadPremiumData(pool, guildId, onMetricsError = () => {}) {
   const settings = await loadSettings(pool, guildId);
   // Optional reporting must not block owner/staff/ticket switches.
   const [usage, knowledge] = await Promise.allSettled([
-    pool.query("SELECT COUNT(*) FILTER (WHERE usage_type='message')::int AS messages, COALESCE(SUM(input_tokens+output_tokens),0)::bigint AS tokens FROM ai_usage WHERE guild_id=$1 AND created_at>=date_trunc('month',NOW())", [guildId]),
+    pool.query(`WITH monthly AS (
+      SELECT usage_type,input_tokens,output_tokens,to_jsonb(u)->'model_usage' AS details
+      FROM ai_usage u WHERE guild_id=$1 AND created_at>=date_trunc('month',NOW())
+    ), breakdown AS (
+      SELECT item->>'provider' AS provider,item->>'model' AS model,
+        SUM(COALESCE((item->>'input')::bigint,input_tokens)) AS input,
+        SUM(COALESCE((item->>'output')::bigint,output_tokens)) AS output
+      FROM monthly LEFT JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(details)='array' THEN details ELSE '[]'::jsonb END) AS item ON true
+      GROUP BY 1,2
+    )
+    SELECT COUNT(*) FILTER (WHERE usage_type='message')::int AS messages,
+      COALESCE(SUM(input_tokens),0)::bigint AS input,
+      COALESCE(SUM(output_tokens),0)::bigint AS output,
+      COALESCE(SUM(input_tokens+output_tokens),0)::bigint AS tokens,
+      (SELECT json_agg(b ORDER BY b.input+b.output DESC) FROM breakdown b WHERE b.input+b.output>0) AS models
+    FROM monthly`, [guildId]),
     pool.query("SELECT COUNT(*) FILTER (WHERE status='approved')::int AS approved, COUNT(*) FILTER (WHERE status='pending')::int AS pending FROM ai_knowledge_documents WHERE scope_type='guild' AND scope_id=$1", [guildId])
   ]);
   if (usage.status === "rejected") onMetricsError("usage", usage.reason);

@@ -38,6 +38,11 @@
           <article class="panel"><span class="label">Onaylı bilgi</span><strong id="knowledge-approved">—</strong><small>AI yanıtlarında kullanılabilir</small></article>
           <article class="panel"><span class="label">Bekleyen bilgi</span><strong id="knowledge-pending">—</strong><small>İnceleme kuyruğunda</small></article>
         </div>
+        <details class="panel">
+          <summary>Bu ayın token dağılımı <span id="usage-split" class="muted"></span></summary>
+          <p class="muted">Yalnızca bildirilen tokenlar dahildir. Eski kayıtlarda model bilgisi bulunmayabilir.</p>
+          <div id="usage-models" aria-live="polite"></div>
+        </details>
         <div class="section-head"><div><h2>AI özellikleri</h2><p class="muted">Bu ayarlar yalnızca seçili sunucuya uygulanır.</p></div></div>
         <section class="panel settings-panel">
           <label class="setting"><span><b>JESTER AI</b><small>Sunucu genelinde AI özelliklerine izin ver.</small></span><input id="setting-enabled" type="checkbox"></label>
@@ -63,6 +68,6 @@
     </section>
     <footer>JESTER AI · Moderation Premium <span>Server-scoped access</span></footer>
   </main>
-  <script src="/premium.js?v=guardian-1" defer></script>
+  <script src="/premium.js?v=usage-2" defer></script>
 </body>
 </html>
