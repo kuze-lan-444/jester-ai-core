@@ -514,10 +514,16 @@ app.post("/api/providers/:name/test", requireOwner, rateLimit({windowMs:60_000,l
   const started=Date.now();
   try {
     const result=await completeWithProvider(name,{env:process.env,messages:[{role:"user",content:"Reply with exactly: JESTER_OK"}],maxTokens:12,temperature:0});
+    if(!String(result.message?.content||"").trim()){
+      return res.status(502).json({ok:false,provider:name,error:"empty_provider_response"});
+    }
     res.json({ok:true,provider:name,model:result.model,latencyMs:Date.now()-started});
   } catch(err) {
-    console.error("[JESTER CONTROL] Provider test failed:",name,err.code||err.message);
-    res.status(502).json({ok:false,provider:name,error:err.code||"provider_error"});
+    const status=Number.isInteger(err.status)?err.status:null;
+    const code=["provider_timeout","invalid_provider_response","provider_http_error"].includes(err.code)
+      ?err.code:err.cause?.code?"connection_failed":"provider_error";
+    console.error("[JESTER CONTROL] Provider test failed:",name,code,status);
+    res.status(502).json({ok:false,provider:name,error:code,providerStatus:status});
   }
 });
 

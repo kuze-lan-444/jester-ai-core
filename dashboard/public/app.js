@@ -1,8 +1,8 @@
 let csrfToken="";
-async function request(url, options={}){const headers={...(options.headers||{})};if(["POST","PATCH","PUT","DELETE"].includes((options.method||"GET").toUpperCase()))headers["x-csrf-token"]=csrfToken;const r=await fetch(url,{credentials:"same-origin",...options,headers});if(!r.ok){const e=await r.json().catch(()=>({}));throw new Error(e.error||"request_failed")}return r.status===204?null:r.json()}
+async function request(url, options={}){const headers={...(options.headers||{})};if(["POST","PATCH","PUT","DELETE"].includes((options.method||"GET").toUpperCase()))headers["x-csrf-token"]=csrfToken;const r=await fetch(url,{credentials:"same-origin",...options,headers});if(!r.ok){const e=await r.json().catch(()=>({}));throw Object.assign(new Error(e.error||"request_failed"),{providerStatus:e.providerStatus,status:r.status})}return r.status===204?null:r.json()}
 function number(v){return new Intl.NumberFormat("tr-TR").format(Number(v||0))}
 async function boot(){const me=await request("/api/me");const login=document.querySelector("#login"),dash=document.querySelector("#dashboard"),account=document.querySelector("#account");if(!me.authenticated){login.classList.remove("hidden");return}if(!me.isOwner){location.replace("/premium");return}csrfToken=me.csrfToken;dash.classList.remove("hidden");account.textContent=me.user.username+" · Owner";await refresh();await Promise.all([loadAgents(),loadBots(),loadKnowledge(),loadGuilds(),loadAudit(),loadModelRouting(),loadEntitlements()]);document.querySelector("#entitlement-form").addEventListener("submit",saveEntitlement);document.querySelector("#logout").addEventListener("click",async()=>{try{await request("/auth/logout",{method:"POST"});location.reload()}catch(e){alert("Çıkış yapılamadı.")}})}
-async function refresh(){const d=await request("/api/overview");document.querySelector("#requests").textContent=number(d.usage.requests);document.querySelector("#tokens").textContent=number(Number(d.usage.input_tokens)+Number(d.usage.output_tokens));document.querySelector("#guilds").textContent=number(d.guilds.total);document.querySelector("#guilds-sub").textContent=number(d.guilds.enabled)+" etkin / toplam";document.querySelector("#knowledge").textContent=number(d.knowledge.approved);document.querySelector("#knowledge-sub").textContent=number(d.knowledge.total)+" belge";document.querySelector("#audit").textContent=number(d.auditedActionsLast7Days)+" denetim kaydı · son 7 gün";document.querySelector("#providers").innerHTML=d.providers.map(p=>'<article class="panel provider"><div><b>'+p.name[0].toUpperCase()+p.name.slice(1)+'</b><div class="status '+(p.configured?'on':'')+'">'+(p.configured?'Yapılandırılmış':'Yapılandırılmamış')+'</div></div><button class="secondary" data-provider="'+p.name+'" '+(!p.configured?'disabled':'')+'>Bağlantıyı test et</button></article>').join("");document.querySelectorAll("[data-provider]").forEach(b=>b.addEventListener("click",async()=>{b.disabled=true;b.textContent="Test ediliyor…";try{const x=await request("/api/providers/"+b.dataset.provider+"/test",{method:"POST"});b.textContent="Başarılı · "+x.latencyMs+" ms"}catch(e){b.textContent="Test başarısız"}finally{b.disabled=false}}))}
+async function refresh(){const d=await request("/api/overview");document.querySelector("#requests").textContent=number(d.usage.requests);document.querySelector("#tokens").textContent=number(Number(d.usage.input_tokens)+Number(d.usage.output_tokens));document.querySelector("#guilds").textContent=number(d.guilds.total);document.querySelector("#guilds-sub").textContent=number(d.guilds.enabled)+" etkin / toplam";document.querySelector("#knowledge").textContent=number(d.knowledge.approved);document.querySelector("#knowledge-sub").textContent=number(d.knowledge.total)+" belge";document.querySelector("#audit").textContent=number(d.auditedActionsLast7Days)+" denetim kaydı · son 7 gün";document.querySelector("#providers").innerHTML=d.providers.map(p=>'<article class="panel provider"><div><b>'+p.name[0].toUpperCase()+p.name.slice(1)+'</b><div class="status '+(p.configured?'on':'')+'">'+(p.configured?'Yapılandırılmış':'Yapılandırılmamış')+'</div></div><button class="secondary" data-provider="'+p.name+'" '+(!p.configured?'disabled':'')+'>Bağlantıyı test et</button></article>').join("");document.querySelectorAll("[data-provider]").forEach(b=>b.addEventListener("click",async()=>{b.disabled=true;b.textContent="Test ediliyor…";try{const x=await request("/api/providers/"+b.dataset.provider+"/test",{method:"POST"});b.textContent=(x.latencyMs>=7000?"Yavaş":"Başarılı")+" · "+x.latencyMs+" ms"}catch(e){b.textContent=providerFailure(e)}finally{b.disabled=false}}))}
 async function loadAgents(){const d=await request("/api/agents");document.querySelector("#agents").innerHTML=d.agents.map(a=>'<article class="panel"><div class="panel-head"><b>'+a.agent_id+'</b><label class="switch"><input type="checkbox" data-agent="'+a.agent_id+'" '+(a.enabled?'checked':'')+'> Etkin</label></div><p class="muted">'+a.description+'</p><small>'+a.capabilities.join(" · ")+'</small></article>').join("");document.querySelectorAll("[data-agent]").forEach(x=>x.addEventListener("change",async()=>{x.disabled=true;try{await request("/api/agents/"+x.dataset.agent,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled:x.checked})})}catch(e){x.checked=!x.checked;alert("Agent ayarı kaydedilemedi.")}finally{x.disabled=false}}))}
 let botsPending;
 function loadBots(){
@@ -54,4 +54,20 @@ async function saveEntitlement(event){
   await loadEntitlements();
  }catch(error){document.querySelector("#entitlement-message").textContent="Kaydedilemedi: "+error.message;}
  finally{button.disabled=false;}
+}
+
+function providerFailure(error){
+  if(error.status===429)return "Test sınırı doldu";
+  const status=error.providerStatus;
+  if(status===401||status===403)return "Yetki hatası · "+status;
+  if(status===404)return "Model veya adres bulunamadı · 404";
+  if(status===429)return "Kota veya hız sınırı · 429";
+  if(status)return "Sağlayıcı hatası · "+status;
+  return ({
+    provider_timeout:"Zaman aşımı",
+    invalid_provider_response:"Geçersiz yanıt",
+    empty_provider_response:"Boş yanıt",
+    connection_failed:"Bağlantı kurulamadı",
+    provider_not_configured:"Ayarlar eksik"
+  })[error.message]||"Test başarısız";
 }
