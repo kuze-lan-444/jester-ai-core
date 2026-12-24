@@ -15,7 +15,7 @@ function renderTokens(usage){
   const split=(row)=>number(row.input)+" giriş · "+number(row.output)+" çıkış";
   $("usage-split").textContent=usage?split(usage):"";
   const list=$("usage-models");
-  list.replaceChildren();
+  list.textContent="";
   if(!usage?.models?.length){
     list.textContent=usage?"Bu ay model bazında token kaydı yok.":"Kullanım bilgisi alınamadı.";
     return;
